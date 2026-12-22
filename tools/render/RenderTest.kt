@@ -63,7 +63,7 @@ class RenderTest(private val name: String) {
         } }}
         "wide" -> {{ Column(Modifier.background(DSColor.pickBackground)) { PickNavBar("$longNick 의 다른 픽 아주 길게", {}); PickWideTile(card(0), {}, null); Row { Box(Modifier.weight(1f)) { PickGridTile(card(0), {}, null) }; Box(Modifier.weight(1f)) { PickGridTile(card(1), {}, null) } } } }}
         "pickempty" -> {{ Box(Modifier.background(DSColor.pickBackground)) { EmptyPicks(false, {}, {}, Modifier.fillMaxSize()) } }}
-        "pickhero" -> {{ Column(Modifier.background(DSColor.pickBackground).verticalScroll(rememberScrollState())) { com.rta.dignify.feature.picks.Hero(card(0), listOf("얼터너티브 앤 비", "록", "인디 록", "힙합/랩", "R&B/소울"), {}); com.rta.dignify.feature.picks.TrackRow(item(1), 0, true, {}, {}) } }}
+        "pickhero" -> {{ Column(Modifier.background(DSColor.pickBackground).verticalScroll(rememberScrollState())) { com.rta.dignify.feature.picks.Hero(card(0), listOf("얼터너티브 앤 비", "록", "인디 록", "힙합/랩", "R&B/소울"), {}); com.rta.dignify.feature.picks.TrackRow(item(1), 0, true, {}) } }}
         "pickcard" -> {{ PickCardList("내가 만든 픽", List(2) { Api.Pick(it.toLong(), card(it).title, longNick, true, false, "2026-12-01T00:00:00Z", 12, reactions = mapOf("🔥" to 1234L), playCount = 123456) }, false, {}, {}, null, {}) }}
         "pickmenu" -> {{ PickMenuSheet(false, {}, {}, {}, longNick) }}
         "report" -> {{ PickSheet({}) { ReportDetailForm {} } }}

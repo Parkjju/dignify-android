@@ -6,10 +6,14 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -28,6 +32,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -53,11 +59,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,11 +73,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -101,6 +113,13 @@ import kotlinx.coroutines.withContext
 /** 한 줄 소개 상한(서버 `PICK_DESCRIPTION_INVALID`와 같다). */
 const val PICK_DESCRIPTION_MAX = 100
 const val PICK_DESCRIPTION_MAX_NEWLINES = 3
+
+/** 넘치게 붙여넣으면 버리지 않고 자른다. 줄바꿈은 뒤에서부터 지운다(iOS `PickDescription.limited`). */
+fun limitedDescription(text: String): String {
+    var result = text
+    while (result.count { it == '\n' } > PICK_DESCRIPTION_MAX_NEWLINES) result = result.removeRange(result.lastIndexOf('\n').let { it..it })
+    return result.takeWhole(PICK_DESCRIPTION_MAX)
+}
 
 private val ROW_HEIGHT = 56.dp
 private val ROW_GAP = 8.dp
@@ -137,10 +156,18 @@ fun <T : PickTrackLike> PickSettingsStep(
         sheetState = sheetState,
         containerColor = DSColor.background,
         dragHandle = null,
-        properties = ModalBottomSheetProperties(
-            shouldDismissOnBackPress = !locked && !state.showCoverPicker && state.connectionLostOn == null,
-        ),
+        // 뒤로는 아래 BackHandler와 팝업이 받는다. material3 1.3은 Android 13+에서 이 값을 시트가 열릴 때 한 번만 읽어,
+        // 상태에 따라 바꾸면 커버 고르기에서 뒤로를 눌러도 시트가 통째로 닫힌다.
+        properties = ModalBottomSheetProperties(shouldDismissOnBackPress = false),
     ) {
+        // 나중에 등록된 쪽이 먼저 받는다 — 팝업보다 앞에 둬야 팝업이 떠 있을 때 팝업부터 닫힌다.
+        BackHandler {
+            when {
+                locked -> Unit
+                state.showCoverPicker -> state.showCoverPicker = false
+                else -> onBack()
+            }
+        }
         Box(Modifier.fillMaxHeight(0.94f)) {
             when {
                 placeholder != null -> Column(Modifier.fillMaxSize()) {
@@ -193,12 +220,15 @@ private fun <T : PickTrackLike> SettingsContent(
     onBack: () -> Unit,
     onSubmit: () -> Unit,
 ) {
+    val scroll = rememberScrollState()
+    var viewport by remember { mutableStateOf<LayoutCoordinates?>(null) }
     Column(Modifier.fillMaxSize()) {
         SheetNav(stringResource(if (state.editing) R.string.pick_edit else R.string.pick_settings_title), onBack)
         Column(
             Modifier
                 .weight(1f)
-                .verticalScroll(rememberScrollState())
+                .onGloballyPositioned { viewport = it }
+                .verticalScroll(scroll)
                 .padding(horizontal = 20.dp)
                 .padding(top = 8.dp, bottom = 24.dp),
         ) {
@@ -230,7 +260,7 @@ private fun <T : PickTrackLike> SettingsContent(
             Label(stringResource(R.string.pick_title_label), Modifier.padding(top = 24.dp))
             OutlineField(
                 value = state.title,
-                onValueChange = { if (it.length <= PickTitle.MAX_LENGTH && '\n' !in it) state.title = it },
+                onValueChange = { state.title = PickTitle.limited(it) },
                 placeholder = titlePlaceholder,
                 singleLine = true,
             )
@@ -238,17 +268,13 @@ private fun <T : PickTrackLike> SettingsContent(
             Label(stringResource(R.string.pick_description_label), Modifier.padding(top = 24.dp))
             OutlineField(
                 value = state.description,
-                onValueChange = {
-                    if (it.length <= PICK_DESCRIPTION_MAX && it.count { c -> c == '\n' } <= PICK_DESCRIPTION_MAX_NEWLINES) {
-                        state.description = it
-                    }
-                },
+                onValueChange = { state.description = limitedDescription(it) },
                 placeholder = stringResource(R.string.pick_description_placeholder),
                 singleLine = false,
             )
 
             Label(stringResource(R.string.pick_track_count, selected.size), Modifier.padding(top = 24.dp))
-            ReorderableTracks(selected) { state.reordered = true }
+            ReorderableTracks(selected, scroll, { viewport }) { state.reordered = true }
         }
         HorizontalDivider(color = DSColor.borderLight)
         Box(
@@ -278,16 +304,59 @@ private fun <T : PickTrackLike> SettingsContent(
 }
 
 /**
- * ≡ 손잡이를 끌어 순서를 바꾼다. 행 높이가 고정이라 반 칸 넘게 끌면 이웃과 자리를 바꾼다.
- * 30곡 상한이라 지연 목록 없이 Column으로 충분하다.
+ * ≡ 손잡이를 끌거나 행을 길게 눌러 끌어 순서를 바꾼다. 행 높이가 고정이라 반 칸 넘게 끌면 이웃과 자리를 바꾼다.
+ * 끄는 행이 화면 끝에 닿으면 저절로 스크롤된다. 30곡 상한이라 지연 목록 없이 Column으로 충분하다.
  */
 @Composable
-private fun <T : PickTrackLike> ReorderableTracks(selected: SnapshotStateList<T>, onReordered: () -> Unit) {
-    val step = with(LocalDensity.current) { (ROW_HEIGHT + ROW_GAP).toPx() }
+private fun <T : PickTrackLike> ReorderableTracks(
+    selected: SnapshotStateList<T>,
+    scroll: ScrollState,
+    viewport: () -> LayoutCoordinates?,
+    onReordered: () -> Unit,
+) {
+    val density = LocalDensity.current
+    val step = with(density) { (ROW_HEIGHT + ROW_GAP).toPx() }
+    val scrollSpeed = with(density) { 10.dp.toPx() }
+    val haptic = LocalHapticFeedback.current
     var draggingId by remember { mutableStateOf<Int?>(null) }
     var offset by remember { mutableFloatStateOf(0f) }
+    var draggedRow by remember { mutableStateOf<LayoutCoordinates?>(null) }
+
+    fun start(id: Int) { draggingId = id; offset = 0f }
+    fun stop() { draggingId = null; offset = 0f; draggedRow = null }
+    fun move(id: Int, dy: Float) {
+        offset += dy
+        val index = selected.indexOfFirst { it.trackId == id }
+        val target = when {
+            offset > step / 2 && index < selected.lastIndex -> index + 1
+            offset < -step / 2 && index > 0 -> index - 1
+            else -> return
+        }
+        selected.add(target, selected.removeAt(index))
+        offset -= if (target > index) step else -step
+        onReordered()
+    }
+
+    LaunchedEffect(draggingId) {
+        val id = draggingId ?: return@LaunchedEffect
+        while (true) {
+            withFrameNanos { }
+            val port = viewport()?.takeIf { it.isAttached } ?: continue
+            val row = draggedRow?.takeIf { it.isAttached } ?: continue
+            val box = port.localBoundingBoxOf(row, clipBounds = false)
+            val index = selected.indexOfFirst { it.trackId == id }
+            val delta = when {
+                box.bottom > port.size.height -> scrollSpeed
+                box.top < 0f && index > 0 -> -scrollSpeed
+                else -> continue
+            }
+            // 목록이 움직인 만큼 행을 되돌려야 손가락 밑에 남는다.
+            move(id, scroll.scrollBy(delta))
+        }
+    }
+
     Column(verticalArrangement = Arrangement.spacedBy(ROW_GAP)) {
-        // key가 있어야 자리를 바꾼 뒤에도 끌던 손잡이(pointerInput)가 같은 곡에 붙어 있다.
+        // key가 있어야 자리를 바꾼 뒤에도 끌던 행(pointerInput)이 같은 곡에 붙어 있다.
         selected.forEach { track -> key(track.trackId) {
             val dragging = draggingId == track.trackId
             Row(
@@ -296,41 +365,47 @@ private fun <T : PickTrackLike> ReorderableTracks(selected: SnapshotStateList<T>
                     .height(ROW_HEIGHT)
                     .zIndex(if (dragging) 1f else 0f)
                     .graphicsLayer { translationY = if (dragging) offset else 0f }
+                    .onGloballyPositioned { if (draggingId == track.trackId) draggedRow = it }
                     .background(DSColor.background),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                AsyncImage(
-                    model = track.artworkUrl.itunesArtworkUrl(200),
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)).background(DSColor.surface),
-                )
-                Column(Modifier.weight(1f)) {
-                    Text(track.trackName, style = DSTypography.bodyMedium, color = DSColor.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(track.artistName, fontSize = 13.sp, color = DSColor.textTertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row(
+                    Modifier
+                        .weight(1f)
+                        .pointerInput(track.trackId) {
+                            detectDragGesturesAfterLongPress(
+                                onDragStart = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    start(track.trackId)
+                                },
+                                onDragEnd = ::stop,
+                                onDragCancel = ::stop,
+                            ) { change, amount -> change.consume(); move(track.trackId, amount.y) }
+                        },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    AsyncImage(
+                        model = track.artworkUrl.itunesArtworkUrl(200),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)).background(DSColor.surface),
+                    )
+                    Column(Modifier.weight(1f)) {
+                        Text(track.trackName, style = DSTypography.bodyMedium, color = DSColor.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(track.artistName, fontSize = 13.sp, color = DSColor.textTertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
                 Box(
                     Modifier
                         .size(44.dp)
                         .pointerInput(track.trackId) {
                             detectDragGestures(
-                                onDragStart = { draggingId = track.trackId; offset = 0f },
-                                onDragEnd = { draggingId = null; offset = 0f },
-                                onDragCancel = { draggingId = null; offset = 0f },
-                            ) { change, amount ->
-                                change.consume()
-                                offset += amount.y
-                                val index = selected.indexOfFirst { it.trackId == track.trackId }
-                                val target = when {
-                                    offset > step / 2 && index < selected.lastIndex -> index + 1
-                                    offset < -step / 2 && index > 0 -> index - 1
-                                    else -> return@detectDragGestures
-                                }
-                                selected.add(target, selected.removeAt(index))
-                                offset -= if (target > index) step else -step
-                                onReordered()
-                            }
+                                onDragStart = { start(track.trackId) },
+                                onDragEnd = ::stop,
+                                onDragCancel = ::stop,
+                            ) { change, amount -> change.consume(); move(track.trackId, amount.y) }
                         },
                     contentAlignment = Alignment.Center,
                 ) { Icon(Icons.Filled.DragHandle, null, tint = DSColor.textTertiary) }
@@ -351,7 +426,6 @@ private fun CoverPicker(
     onConfirm: (PickCover) -> Unit,
     onConnectionLost: () -> Unit,
 ) {
-    BackHandler(onBack = onBack)
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var pending by remember { mutableStateOf(current) }
@@ -535,10 +609,15 @@ private fun NoticeCard(title: String, message: String, onConfirm: () -> Unit) {
 }
 
 /** 흰 바탕 + 1 `border`, 높이 48(여러 줄이면 글을 따라 늘어남), 포커스 중 brand 1.5. 플레이스홀더만 연하게. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun OutlineField(value: String, onValueChange: (String) -> Unit, placeholder: String, singleLine: Boolean) {
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
+    // 줄이 늘면 칸 전체를 다시 보이게 한다 — 텍스트 필드가 스스로 따라가지 않아 새 줄이 버튼에 가린다.
+    val requester = remember { BringIntoViewRequester() }
+    var lines by remember { mutableIntStateOf(1) }
+    LaunchedEffect(lines) { if (focused) requester.bringIntoView() }
     BasicTextField(
         value = value,
         onValueChange = onValueChange,
@@ -546,7 +625,8 @@ private fun OutlineField(value: String, onValueChange: (String) -> Unit, placeho
         interactionSource = source,
         textStyle = TextStyle(fontSize = 15.sp, color = DSColor.textPrimary),
         cursorBrush = SolidColor(DSColor.brand),
-        modifier = Modifier.fillMaxWidth(),
+        onTextLayout = { lines = it.lineCount },
+        modifier = Modifier.fillMaxWidth().bringIntoViewRequester(requester),
         decorationBox = { inner ->
             Box(
                 Modifier

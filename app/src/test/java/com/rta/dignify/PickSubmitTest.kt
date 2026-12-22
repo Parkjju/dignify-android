@@ -9,6 +9,8 @@ import com.rta.dignify.core.network.isConnectionFailure
 import com.rta.dignify.feature.picks.PickCover
 import com.rta.dignify.feature.picks.PickLink
 import com.rta.dignify.feature.picks.PickSettingsState
+import com.rta.dignify.feature.picks.PickTitle
+import com.rta.dignify.feature.picks.limitedDescription
 import com.rta.dignify.feature.picks.PickTrackLike
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -36,6 +38,15 @@ class PickSubmitTest {
 
     private val tracks = listOf(Track(1), Track(2), Track(3))
     private val titleBlocked = ApiException(400, "PICK_TITLE_BLOCKED", "제목을 바꿔 주세요")
+
+    @Test
+    fun `overlong paste is cut, not dropped`() {
+        assertEquals("가".repeat(30), PickTitle.limited("가".repeat(40)))
+        assertEquals("a b", PickTitle.limited("a\nb"))
+        assertEquals("가".repeat(29), PickTitle.limited("가".repeat(29) + "🌧"))
+        assertEquals("가".repeat(100), limitedDescription("가".repeat(5000)))
+        assertEquals("a\nb\nc\ndef", limitedDescription("a\nb\nc\nd\ne\nf"))
+    }
 
     @Test
     fun `직접 고른 앨범은 순서를 바꿔도 그 곡에 남고 빠지면 첫 곡을 따라간다`() {

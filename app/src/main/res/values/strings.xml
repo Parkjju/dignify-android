@@ -401,7 +401,7 @@
     <string name="report_sent">Report received.</string>
     <string name="report_failed">Couldn\'t send your report. Please try again.</string>
     <string name="whatsnew_140_home">Picks has a new look: picks that match your taste up top, the newest ones below.</string>
-    <string name="whatsnew_140_detail">Tap a pick to see its tracks first, then play it all or start from any track.</string>
+    <string name="whatsnew_140_detail">Tap a pick to see its tracks first, then play it all or tap a track for details.</string>
     <string name="whatsnew_140_compose">When you make a pick, add a one-line intro, reorder tracks, and use your own photo as the cover.</string>
     <string name="whatsnew_140_menu">Press and hold a pick card to report, block, edit, or delete.</string>
     <string name="report_sent_message">We\'ll review it soon and get back to you.</string>

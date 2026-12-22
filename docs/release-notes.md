@@ -13,27 +13,31 @@
 
 ---
 
-## 1.4.0 (versionCode 19)
+## 1.4.0 (versionCode 20)
 
-기준: `versionCode 17` (1.3.2). 앞 세 줄은 앱 안 노트(`whatsnew_140_*`)와 같은 내용이고, 네 번째 줄은 스토어에만 쓴다
+기준: `versionCode 17` (1.3.2). 앞 세 줄은 앱 안 노트(`whatsnew_140_*`)와 같은 내용이고, 나머지 줄은 스토어에만 쓴다
 (앱 안 네 번째 줄은 길게 누르기 메뉴 안내다).
 
 ### KO
 
 ```
 • Picks 화면이 새로워졌어요. 위에는 내 취향과 겹치는 픽, 아래에는 새로 올라온 픽이 보여요.
-• 픽을 누르면 곡 목록부터 보여 드려요. 전체 재생도, 원하는 곡부터 듣기도 할 수 있어요.
+• 픽을 누르면 곡 목록부터 보여 드려요. 한 번에 재생하거나, 곡을 눌러 자세히 볼 수 있어요.
 • 픽을 만들 때 한 줄 소개를 쓰고, 곡 순서를 바꾸고, 내 사진을 커버로 쓸 수 있어요.
 • 올린 픽도 수정할 수 있어요. 제목, 소개, 커버, 곡 순서를 바꿔 보세요.
+• 픽을 공유하면 링크도 같이 가요. 링크를 누르면 앱에서 그 픽이 바로 열려요.
+• 작은 화면이나 큰 글꼴에서 글자가 잘리고 화면이 깨지던 문제를 고쳤어요.
 ```
 
 ### EN (보류 — 등록정보가 KO만이라 지금은 안 올린다)
 
 ```
 • Picks has a new look: picks that match your taste up top, the newest ones below.
-• Tap a pick to see its tracks first, then play it all or start from any track.
+• Tap a pick to see its tracks first, then play it all or tap a track for details.
 • When you make a pick, add a one-line intro, reorder tracks, and use your own photo as the cover.
 • You can edit a pick after posting: title, intro, cover, and track order.
+• Shared picks now come with a link that opens the pick right in the app.
+• Fixed cut-off text and broken layouts on small screens and with large fonts.
 ```
 
 ---

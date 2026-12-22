@@ -82,7 +82,7 @@ import kotlinx.coroutines.launch
 
 /**
  * 픽 상세(Picks 화면 개선 1.0 항목 6). 카드 탭이 바로 재생이던 자리 — **진입 시 자동재생 없음.**
- * 「전체 재생」 = 첫 곡부터, 곡 행 탭 = 그 곡부터. 둘 다 기존 픽 재생(피드 화면)으로 넘긴다.
+ * 「전체 재생」 = 첫 곡부터(피드 화면으로 넘긴다), 곡 행 탭 = `···`과 같은 곡 상세(QA 시트 PD-10).
  *
  * 상세(`GET /picks/{kind}/{id}`)는 재생 수를 안 센다. 유저 픽은 재생을 시작할 때 옛 `GET /picks/{id}`를 불러
  * 서버가 거기서 센다 — 곡 목록은 상세가 받은 것을 그대로 쓴다.
@@ -141,15 +141,15 @@ fun PickDetailScreen(
     val card = loaded?.pick?.let(PickEdits::apply)
     val tracks = loaded?.tracks
 
-    val play: (Int, String) -> Unit = { index, mode ->
+    val playAll = {
         if (card != null && !tracks.isNullOrEmpty()) {
             Analytics.capture(
                 "pick_opened",
                 buildMap {
                     put("pick_id", card.id)
                     put("kind", card.kind)
-                    put("mode", mode)             // all | track
-                    put("track_index", index)
+                    put("mode", "all")
+                    put("track_index", 0)
                     put("source", source)
                     position?.let { put("position", it) }
                     card.reason?.let { put("reason", it) }
@@ -157,7 +157,7 @@ fun PickDetailScreen(
             )
             // 재생 수는 옛 엔드포인트에서만 센다. 응답은 버린다(곡 목록은 이미 있다).
             if (card.isUser && !PickMock.active) scope.launch { runCatching { Session.api.pickDetail(card.id) } }
-            onPlay(card, tracks, index)
+            onPlay(card, tracks, 0)
         }
     }
 
@@ -192,7 +192,7 @@ fun PickDetailScreen(
                             .height(56.dp)
                             .clip(RoundedCornerShape(DSRadius.medium))
                             .background(DSColor.brand)
-                            .clickable(enabled = !tracks.isNullOrEmpty()) { play(0, "all") },
+                            .clickable(enabled = !tracks.isNullOrEmpty()) { playAll() },
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -236,8 +236,7 @@ fun PickDetailScreen(
                     // ponytail: 보이는 행 기준이 아니라 순번 기준 엇갈림(6행 주기, iOS와 같음). 긴 목록 아래쪽이 늦게 시작하지 않게.
                     delayMs = (index % 6) * 600,
                     reduceMotion = reduceMotion,
-                    onClick = { play(index, "track") },
-                    onMore = { if (Session.requireAccount("track_detail")) detailTrackId = track.trackId },
+                    onOpen = { if (Session.requireAccount("track_detail")) detailTrackId = track.trackId },
                 )
             }
             val visibleOthers = PickEdits.visible(others)
@@ -398,19 +397,18 @@ private fun SquareButton(background: Color, onClick: (() -> Unit)?, content: @Co
     ) { content() }
 }
 
-/** 썸네일 52 · 곡명 `bodyMedium` · 가수 13 · ···(곡 상세). */
+/** 썸네일 52 · 곡명 `bodyMedium` · 가수 13 · ···. 행과 ··· 모두 곡 상세를 연다. */
 @Composable
 private fun TrackRow(
     track: Api.FeedItem,
     delayMs: Int,
     reduceMotion: Boolean,
-    onClick: () -> Unit,
-    onMore: () -> Unit,
+    onOpen: () -> Unit,
 ) {
     Row(
         Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .clickable(onClick = onOpen)
             .padding(start = 20.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -429,7 +427,7 @@ private fun TrackRow(
                 reduceMotion,
             )
         }
-        IconButton(onClick = onMore) {
+        IconButton(onClick = onOpen) {
             Icon(Icons.Filled.MoreHoriz, null, tint = Color.White.copy(alpha = 0.6f))
         }
     }

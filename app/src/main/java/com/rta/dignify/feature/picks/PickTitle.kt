@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import com.rta.dignify.R
 import com.rta.dignify.core.network.Api
+import java.text.BreakIterator
 
 /**
  * 제목을 비운 픽의 표시 제목을 **클라이언트에서 조립한다**. iOS `PickTitle` 이식.
@@ -26,6 +27,9 @@ object PickTitle {
      */
     fun normalized(input: String): String? = input.trim().ifEmpty { null }
 
+    /** 넘치게 붙여넣으면 버리지 않고 자른다(iOS와 같다). 한 줄 칸이라 줄바꿈은 공백으로. */
+    fun limited(input: String): String = input.replace('\n', ' ').takeWhole(MAX_LENGTH)
+
     /** 화면 밖(문자열 리소스 없이)에서 쓸 때. 작성 화면 플레이스홀더가 이걸 쓴다. */
     fun fallback(context: Context, pick: Api.Pick): String {
         val artist = pick.firstArtistName.orEmpty()
@@ -40,6 +44,13 @@ object PickTitle {
             else -> context.getString(R.string.pick_title_single, track, artist)
         }
     }
+}
+
+/** 앞에서 [max]자까지. 이모지 하나가 반으로 잘리지 않는 자리에서 끊는다. */
+fun String.takeWhole(max: Int): String {
+    if (length <= max) return this
+    val breaks = BreakIterator.getCharacterInstance().also { it.setText(this) }
+    return substring(0, if (breaks.isBoundary(max)) max else breaks.preceding(max))
 }
 
 /** 표시용 제목. 제목이 비었으면 폴백을 조립한다. */
