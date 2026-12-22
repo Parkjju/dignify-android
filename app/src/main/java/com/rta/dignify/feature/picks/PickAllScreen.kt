@@ -1,5 +1,6 @@
 package com.rta.dignify.feature.picks
 
+import com.rta.dignify.core.network.isConnectionFailure
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -87,10 +88,13 @@ fun PickAllScreen(
     var failed by remember(section) { mutableStateOf(false) }
     var pages by remember(section) { mutableIntStateOf(0) }
     var menuTarget by remember { mutableStateOf<Api.PickCard?>(null) }
+    var connectionLost by remember(section) { mutableStateOf(false) }
 
     suspend fun loadMore() {
         if (loading || reachedEnd) return
         loading = true
+        // 스크롤할 때마다 다시 부르므로, 끊긴 채로는 팝업을 처음 한 번만 띄운다.
+        val alreadyFailed = failed
         failed = false
         runCatching {
             when (section) {
@@ -105,7 +109,10 @@ fun PickAllScreen(
             pages++
             // 스크롤 깊이 = 받은 페이지 수. 첫 페이지는 진입과 같으므로 2부터가 뜻이 있다.
             Analytics.capture("pick_all_paged", mapOf("section" to section.analyticsName, "page" to pages))
-        }.onFailure { failed = true }
+        }.onFailure {
+            failed = true
+            if (!alreadyFailed && it.isConnectionFailure) connectionLost = true
+        }
         loading = false
     }
 
@@ -115,7 +122,7 @@ fun PickAllScreen(
     }
 
     val visible = PickEdits.visible(cards)
-    val menuFor: (Api.PickCard) -> (() -> Unit)? = { card -> if (card.isUser) ({ if (Session.requireAccount()) menuTarget = card }) else null }
+    val menuFor: (Api.PickCard) -> (() -> Unit)? = { card -> if (card.isUser) ({ if (Session.requireAccount("pick_menu")) menuTarget = card }) else null }
     val title = when (section) {
         PickSection.Match -> stringResource(R.string.pick_section_match)
         PickSection.Latest -> stringResource(R.string.pick_section_latest)
@@ -170,6 +177,7 @@ fun PickAllScreen(
     }
 
     PickMenuHost(menuTarget) { menuTarget = null }
+    ConnectionLostPopup("pick_all".takeIf { connectionLost }) { connectionLost = false }
 }
 
 private fun androidx.compose.foundation.lazy.LazyListScope.footer(loading: Boolean, failed: Boolean, onRetry: () -> Unit) {

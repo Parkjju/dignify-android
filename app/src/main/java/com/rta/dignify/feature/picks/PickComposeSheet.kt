@@ -70,10 +70,8 @@ import com.rta.dignify.core.network.itunesArtworkUrl
 import com.rta.dignify.feature.feed.FeedAudioController
 import com.rta.dignify.feature.mypage.HypeGrouping
 import com.rta.dignify.feature.mypage.HypeMock
-import io.ktor.http.isSuccess
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import io.ktor.client.call.body
-import com.rta.dignify.core.designsystem.DSToast
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
@@ -87,7 +85,7 @@ private const val MAX_TRACKS = 30
  * 채로 온다 — 값 전체를 비교하면 검색에서 고른 곡이 목록으로 돌아왔을 때 미선택으로 보이고
  * 두 번 담긴다(iOS가 실제로 밟은 버그다). data class 동등성을 쓰지 말 것.
  */
-private data class Candidate(
+internal data class Candidate(
     override val trackId: Int,
     override val trackName: String,
     override val artistName: String,
@@ -100,7 +98,7 @@ private data class Candidate(
 private fun Api.HypeItem.toCandidate() =
     Candidate(trackId, trackName, artistName, artworkUrl, previewUrl, hypedAt)
 
-private fun Feed.toCandidate() =
+internal fun Feed.toCandidate() =
     Candidate(trackId, trackName, artistName, artworkUrl, previewUrl)
 
 /** 목록 한 덩어리. 날짜 그룹이면 제목이 있고, 검색 결과면 없다. */
@@ -119,8 +117,7 @@ private data class Section(val key: String, val title: String?, val tracks: List
  * 맥락을 주고 재생이 회상을 마무리한다. **그리드로 되돌리지 말 것.**
  * (온보딩 시드 고르기는 반대 이유로 그리드다: 모르는 곡을 훑는 지면이고 날짜 축이 없다.)
  *
- * **두 단계다**(iOS와 동일): 곡 고르기 → 제목. 제목 단계엔 실제로 올라갈 카드의 프리뷰가 있다 —
- * 픽은 카드 한 장이 결과물이라, 올리기 전에 그 카드를 봐야 제목·순서를 판단할 수 있다.
+ * **두 단계다**(iOS와 동일): 곡 고르기 → 새 픽 설정([PickSettingsStep]).
  * 선택 상태는 상위에 있으므로 뒤로 가도 그대로 유지된다.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -146,13 +143,7 @@ fun PickComposeSheet(onDismiss: () -> Unit, onCreated: () -> Unit) {
     var requested by remember { mutableStateOf(false) }
 
     val selected = remember { mutableListOf<Candidate>().toMutableStateList() }
-    var title by remember { mutableStateOf("") }
-    var description by remember { mutableStateOf("") }
-    var cover by remember { mutableStateOf<PickCover>(PickCover.Album) }
-    var reordered by remember { mutableStateOf(false) }
-    var blocked by remember { mutableStateOf(false) }
-    var showCoverPicker by remember { mutableStateOf(false) }
-    var isSubmitting by remember { mutableStateOf(false) }
+    val settings = remember { PickSettingsState(editing = false) }
     var error by remember { mutableStateOf<String?>(null) }
     var showTitleStep by remember { mutableStateOf(false) }
 
@@ -496,71 +487,44 @@ fun PickComposeSheet(onDismiss: () -> Unit, onCreated: () -> Unit) {
     // 중첩 제시는 뒤 시트가 내려갈 때 앞 것도 같이 사라지는 함정이 있다.
     if (showTitleStep) {
         // 플레이스홀더 = 비웠을 때 실제로 저장될 제목(새 첫 곡 기준이라 순서를 바꾸면 따라 바뀐다).
-        val fallbackTitle = PickTitle.fallback(context, previewPick(selected, null))
+        val fallbackTitle = PickTitle.fallback(context, previewPick(selected))
         PickSettingsStep(
+            state = settings,
             selected = selected,
-            title = title,
-            onTitleChange = { title = it },
             titlePlaceholder = fallbackTitle,
-            description = description,
-            onDescriptionChange = { description = it },
-            cover = cover,
-            onCoverChange = { cover = it },
-            onReordered = { reordered = true },
-            isSubmitting = isSubmitting,
-            blocked = blocked,
-            onBlockedConfirm = { blocked = false; showCoverPicker = true },
-            showCoverPicker = showCoverPicker,
-            onShowCoverPicker = { showCoverPicker = it },
-            onBack = { showTitleStep = false; showCoverPicker = false },
-            onPost = {
-                isSubmitting = true
+            onBack = { showTitleStep = false; settings.showCoverPicker = false },
+            onSubmit = submit@{
+                // 목업 상태에선 서버에 올리지 않는다 — 목업 trackId는 실제로 없는 트랙이라 400이 나고,
+                // 성공해도 남의 지면에 쓰레기 픽이 남는다.
+                if (PickMock.active) {
+                    onCreated()
+                    return@submit
+                }
+                settings.isSubmitting = true
                 scope.launch {
-                    // 비운 제목은 폴백을 그대로 저장한다(1.4.0 — 카드엔 폴백을 조립할 재료가 없다).
-                    val finalTitle = PickTitle.normalized(title) ?: fallbackTitle
-                    val finalDescription = description.trim().ifEmpty { null }
-                    val photoId = (cover as? PickCover.Photo)?.photo?.id
-                    // 목업 상태에선 서버에 올리지 않는다 — 목업 trackId는 실제로 없는 트랙이라 400이 나고,
-                    // 성공해도 남의 지면에 쓰레기 픽이 남는다.
-                    if (PickMock.active) {
-                        onCreated()
-                        return@launch
-                    }
-                    runCatching {
-                        Session.api.createPick(finalTitle, selected.map { it.trackId }, finalDescription, photoId)
-                    }.onSuccess { response ->
-                        // **상태 코드를 직접 본다.** 이 클라이언트엔 expectSuccess가 없어서 4xx도 예외를 안 던진다.
-                        if (!response.status.isSuccess()) {
-                            val code = runCatching { response.body<Api.ErrorBody>().code }.getOrNull()
-                            if (code == "PICK_COVER_BLOCKED") {
-                                blocked = true
-                                capturePostFailure("blocked", selected.size)
-                            } else {
-                                DSToast.show(context.getString(R.string.pick_publish_failed))
-                                capturePostFailure("server", selected.size)
-                            }
-                            isSubmitting = false
-                            return@onSuccess
-                        }
+                    try {
+                        settings.submit(selected, fallbackTitle) { Session.api.createPick(it) }
                         // 하입 목록에 없는 곡 = 검색으로 찾아 넣은 곡.
                         val crateIds = crate.map { it.trackId }.toSet()
                         Analytics.capture(
                             "pick_created",
                             mapOf(
                                 "track_count" to selected.size,
-                                "has_title" to (PickTitle.normalized(title) != null),
-                                "has_desc" to (finalDescription != null),
-                                "cover_type" to if (photoId != null) "photo" else "album",
-                                "reordered" to reordered,
+                                "has_title" to (PickTitle.normalized(settings.title) != null),
+                                "has_desc" to (PickTitle.normalized(settings.description) != null),
+                                "cover_type" to if (settings.cover is PickCover.Album) "album" else "photo",
+                                // 앨범을 직접 골랐나. false면 첫 곡을 따라간 기본값(또는 사진)이다.
+                                "cover_chosen" to (settings.cover.trackId(selected) != null),
+                                "reordered" to settings.reordered,
                                 "from_search_count" to selected.count { it.trackId !in crateIds },
                             ),
                         )
                         onCreated()
-                    }.onFailure {
-                        // 시트는 닫지 않는다 — 입력·커버 그대로 두고 「올리기」로 재시도.
-                        DSToast.show(context.getString(R.string.pick_publish_failed))
-                        capturePostFailure("network", selected.size)
-                        isSubmitting = false
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        capturePostFailure(settings.onSubmitFailed(e, context, R.string.pick_publish_failed), selected.size)
+                        settings.isSubmitting = false
                     }
                 }
             },
@@ -575,22 +539,9 @@ private fun capturePostFailure(reason: String, trackCount: Int) {
     )
 }
 
-@Composable
-private fun SectionLabel(text: String, modifier: Modifier = Modifier) {
-    Text(
-        text.uppercase(),
-        fontSize = 12.sp,
-        fontWeight = FontWeight.SemiBold,
-        letterSpacing = 0.6.sp,
-        color = DSColor.textTertiary,
-        modifier = modifier.padding(bottom = 10.dp),
-    )
-}
-
-/** 선택한 곡들로 실제 카드와 같은 모양을 만든다. 서버에 올라간 뒤의 픽과 같은 값이어야 한다. */
-private fun previewPick(selected: List<Candidate>, title: String?) = Api.Pick(
+/** 고른 곡들로 자동 제목([PickTitle.fallback])을 조립할 재료. 서버에 올라간 뒤의 픽과 같은 값이어야 한다. */
+internal fun previewPick(selected: List<Candidate>) = Api.Pick(
     pickId = 0,
-    title = title?.let { PickTitle.normalized(it) },
     nickname = Session.nickname,
     isMine = true,
     createdAt = java.time.Instant.now().toString(),

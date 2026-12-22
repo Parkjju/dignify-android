@@ -1,5 +1,7 @@
 package com.rta.dignify
 
+import com.rta.dignify.feature.feed.CardDwell
+import com.rta.dignify.feature.feed.CardDwellTracker
 import com.rta.dignify.feature.feed.DwellTracker
 import com.rta.dignify.feature.feed.ListenTracker
 import com.rta.dignify.feature.feed.Playback
@@ -32,21 +34,62 @@ class PlaybackTest {
         assertEquals(0.0, dwell.flush().seconds, 1e-9)   // flush는 리셋까지 한다
     }
 
-    /** 백그라운드는 **진입 시점**에 찍힌다. 발사 시점에 읽으면 주머니 체류가 포그라운드로 기록된다. */
+    /** 나가기 전 몫은 나가는 순간 포그라운드로, 이어진 재생분은 다음 flush에서 백그라운드로 온다. */
     @Test
-    fun `dwell remembers a background trip and clears it on flush`() {
+    fun `dwell splits at the background trip without counting twice`() {
         val dwell = DwellTracker()
-        dwell.advance(3.0)
-        assertFalse(dwell.flush().hadBackground)
+        dwell.advance(5.0)
+        val before = dwell.markBackground()
+        assertEquals(5.0, before.seconds, 1e-9)
+        assertFalse(before.hadBackground)
 
+        dwell.advance(12.0)
+        val after = dwell.flush()
+        assertEquals(7.0, after.seconds, 1e-9)
+        assertTrue(after.hadBackground)
+
+        // 다음 트랙은 깨끗하게 시작한다.
         dwell.advance(3.0)
+        val next = dwell.flush()
+        assertEquals(3.0, next.seconds, 1e-9)
+        assertFalse(next.hadBackground)
+    }
+
+    @Test
+    fun `dwell counts loops after the background trip`() {
+        val dwell = DwellTracker()
+        dwell.advance(20.0)
         dwell.markBackground()
-        dwell.advance(600.0)
-        val trip = dwell.flush()
-        assertTrue(trip.hadBackground)
-        // 돌아와서 스와이프하면 여기서 발사된다. 그때 다시 읽으면 포그라운드였다.
-        assertEquals(600.0, trip.seconds, 1e-9)
-        assertFalse(dwell.flush().hadBackground)
+        dwell.advance(30.0)
+        dwell.advance(4.0)   // 루프
+        assertEquals(14.0, dwell.flush().seconds, 1e-9)
+    }
+
+    /** `track_viewed` 한 건에 꼭 한 건. 재생 여부와 무관하고, 끝난 뒤 또 끝나도 다시 안 온다. */
+    @Test
+    fun `card dwell ends exactly once per view`() {
+        var now = 0L
+        val ended = mutableListOf<CardDwell>()
+        val cards = CardDwellTracker({ now }, { ended += it })
+
+        // 재생 없이 넘긴다.
+        cards.begin(1, "feed", background = false)
+        cards.begin(2, "search", background = false)
+        assertEquals(listOf(CardDwell(1, 0.0, "feed", false)), ended)
+
+        // 백그라운드로 나갔다(end) 돌아와 넘긴다.
+        now = 2_500
+        cards.end()
+        now = 9_000
+        cards.begin(3, "feed", background = true)
+        assertEquals(CardDwell(2, 2.5, "search", false), ended[1])
+        assertEquals(2, ended.size)
+
+        // stop() 두 번.
+        cards.end()
+        cards.end()
+        assertEquals(3, ended.size)
+        assertTrue(ended[2].background)
     }
 
     @Test

@@ -348,7 +348,7 @@
     <!-- 담은 곡 편집 -->
     <string name="remove_track_title">Remove this track?</string>
     <string name="remove_track_message">You can like it again anytime.</string>
-    <string name="pick_rename">Edit title</string>
+    <string name="pick_edit">Edit pick</string>
 
     <!-- 온보딩 시드 고르기 -->
     <string name="seed_title">Pick up to %1$d songs\nyou love.</string>
@@ -404,4 +404,15 @@
     <string name="pick_cover_set_album">Use album as cover</string>
     <string name="pick_cover_set_photo">Use photo as cover</string>
     <string name="pick_cover_upload_failed">Couldn\'t upload the photo. Please try again.</string>
+    <string name="pick_saving">Saving\u2026</string>
+    <string name="pick_save_failed">Couldn\'t save. Try again.</string>
+    <string name="pick_updated">Pick updated</string>
+    <string name="pick_gone">This pick was deleted</string>
+    <string name="connection_lost_title">Network connection lost</string>
+    <string name="connection_lost_message">Check your Wi-Fi or mobile data.</string>
+    <string name="report_sent">Thanks — we\'ll take a look.</string>
+    <string name="report_failed">Couldn\'t send your report. Please try again.</string>
+    <string name="whatsnew_140_home">Picks has a new look: picks that match your taste up top, the newest ones below.</string>
+    <string name="whatsnew_140_detail">Tap a pick to see its tracks first, then play it all or start from any track.</string>
+    <string name="whatsnew_140_compose">When you make a pick, add a one-line intro, reorder tracks, and use your own photo as the cover.</string>
 </resources>

@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -68,6 +69,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -87,8 +89,12 @@ import com.rta.dignify.core.designsystem.DSToast
 import com.rta.dignify.core.designsystem.DSToastHost
 import com.rta.dignify.core.designsystem.DSTypography
 import com.rta.dignify.core.network.Api
+import com.rta.dignify.core.network.ApiException
+import com.rta.dignify.core.network.failWhenOffline
+import com.rta.dignify.core.network.isConnectionFailure
 import com.rta.dignify.core.network.itunesArtworkUrl
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -96,99 +102,99 @@ import kotlinx.coroutines.withContext
 const val PICK_DESCRIPTION_MAX = 100
 const val PICK_DESCRIPTION_MAX_NEWLINES = 3
 
-/** 커버. 앨범 = 늘 첫 곡 앨범(서버가 저장 안 함, 곡 순서를 따라간다). 사진만 「내 사진」 id로 올린다. */
-sealed interface PickCover {
-    data object Album : PickCover
-    data class Photo(val photo: Api.CoverPhoto) : PickCover
-}
-
-/** 곡 한 줄의 최소 정보. 작성 시트의 후보와 같은 값. */
-interface PickTrackLike {
-    val trackId: Int
-    val trackName: String
-    val artistName: String
-    val artworkUrl: String
-}
-
 private val ROW_HEIGHT = 56.dp
 private val ROW_GAP = 8.dp
 
 /**
- * 「새 픽 설정」(제목 단계 대체, 시안 `pick-settings`). 커버 96 · 제목 · 한 줄 소개(선택) · N곡(≡로 순서 변경) · 「올리기」.
- * 카드 미리보기·그래버 없음 — 왼쪽 위 뒤로만. 실패해도 시트는 닫지 않는다(입력 그대로, 「올리기」로 재시도).
- * 검수 차단 팝업·토스트는 시트 창 위에 그려야 보여서 이 안에 둔다.
+ * 「새 픽 설정」·「픽 수정」(시안 `pick-settings`). 커버 96 · 제목 · 한 줄 소개(선택) · N곡(≡로 순서 변경) · 「올리기」/「저장」.
+ * 카드 미리보기·그래버 없음 — 왼쪽 위 뒤로만. 실패해도 시트는 닫지 않는다(입력 그대로, 다시 누르면 재시도).
+ * 팝업·토스트는 시트 창 위에 그려야 보여서 이 안에 둔다.
+ *
+ * @param placeholder 수정할 픽을 받는 동안(또는 실패) 내용 대신 보일 것.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun <T : PickTrackLike> PickSettingsStep(
+    state: PickSettingsState,
     selected: SnapshotStateList<T>,
-    title: String,
-    onTitleChange: (String) -> Unit,
     titlePlaceholder: String,
-    description: String,
-    onDescriptionChange: (String) -> Unit,
-    cover: PickCover,
-    onCoverChange: (PickCover) -> Unit,
-    onReordered: () -> Unit,
-    isSubmitting: Boolean,
-    blocked: Boolean,
-    onBlockedConfirm: () -> Unit,
-    showCoverPicker: Boolean,
-    onShowCoverPicker: (Boolean) -> Unit,
     onBack: () -> Unit,
-    onPost: () -> Unit,
+    onSubmit: () -> Unit,
+    placeholder: (@Composable () -> Unit)? = null,
 ) {
     // 차단 팝업이 떠 있는 동안은 시트도 안 닫힌다(딤 탭·끌기·뒤로). 커버 고르기 중 뒤로는 커버 고르기만 닫는다.
-    val locked by rememberUpdatedState(blocked)
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true) { it != SheetValue.Hidden || !locked }
+    // 수정은 저장 중에도 잠근다 — 시트가 사라지면 요청이 취소돼 저장됐는지 알 수 없다(새 픽은 곡 고르기 시트가 남아 이어 간다).
+    val locked = state.blocked || (state.editing && state.isSubmitting)
+    val isLocked by rememberUpdatedState(locked)
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true) { it != SheetValue.Hidden || !isLocked }
+    val focusManager = LocalFocusManager.current
+    // 키보드가 팝업을 가리지 않게.
+    LaunchedEffect(state.blocked, state.connectionLostOn) {
+        if (state.blocked || state.connectionLostOn != null) focusManager.clearFocus()
+    }
     ModalBottomSheet(
-        onDismissRequest = { if (!blocked) onBack() },
+        onDismissRequest = { if (!locked) onBack() },
         sheetState = sheetState,
         containerColor = DSColor.background,
         dragHandle = null,
-        properties = ModalBottomSheetProperties(shouldDismissOnBackPress = !blocked && !showCoverPicker),
+        properties = ModalBottomSheetProperties(
+            shouldDismissOnBackPress = !locked && !state.showCoverPicker && state.connectionLostOn == null,
+        ),
     ) {
         Box(Modifier.fillMaxHeight(0.94f)) {
-            if (showCoverPicker) {
-                CoverPicker(
-                    first = selected.firstOrNull(),
-                    current = cover,
-                    onBack = { onShowCoverPicker(false) },
-                    onConfirm = { onCoverChange(it); onShowCoverPicker(false) },
+            when {
+                placeholder != null -> Column(Modifier.fillMaxSize()) {
+                    SheetNav(stringResource(R.string.pick_edit), onBack)
+                    placeholder()
+                }
+
+                state.showCoverPicker -> CoverPicker(
+                    tracks = selected,
+                    current = state.cover,
+                    onBack = { state.showCoverPicker = false },
+                    onConfirm = { state.cover = it; state.showCoverPicker = false },
+                    onConnectionLost = { state.connectionLostOn = "pick_cover" },
                 )
-            } else {
-                SettingsContent(
-                    selected, title, onTitleChange, titlePlaceholder, description, onDescriptionChange,
-                    cover, onReordered, isSubmitting, onOpenCover = {
-                        Analytics.capture("pick_cover_picker_opened")
-                        onShowCoverPicker(true)
-                    }, onBack, onPost,
-                )
+
+                else -> SettingsContent(state, selected, titlePlaceholder, { if (!locked) onBack() }, onSubmit)
             }
             DSToastHost(Modifier.align(Alignment.BottomCenter).padding(bottom = 96.dp))
             // 검수 차단: 버튼으로만 닫힌다(딤·뒤로 무반응). 「확인」 → 커버 고르기.
-            DSPopup(visible = blocked, onDismiss = null) { BlockedCard(onBlockedConfirm) }
+            DSPopup(visible = state.blocked, onDismiss = null) {
+                NoticeCard(stringResource(R.string.pick_cover_blocked_title), stringResource(R.string.pick_cover_blocked_message)) {
+                    state.blocked = false
+                    state.showCoverPicker = true
+                }
+            }
+            ConnectionLostPopup(state.connectionLostOn) { state.connectionLostOn = null }
         }
+    }
+}
+
+/**
+ * 「네트워크 연결이 끊어졌어요」. 연결 실패·시간 초과에만 띄운다(서버가 답한 실패는 토스트).
+ * @param screen 띄울 화면 이름(`network_error_shown`). null이면 안 뜬다.
+ */
+@Composable
+fun ConnectionLostPopup(screen: String?, onDismiss: () -> Unit) {
+    LaunchedEffect(screen) {
+        if (screen != null) Analytics.capture("network_error_shown", mapOf("screen" to screen))
+    }
+    DSPopup(visible = screen != null, onDismiss = onDismiss) {
+        NoticeCard(stringResource(R.string.connection_lost_title), stringResource(R.string.connection_lost_message), onDismiss)
     }
 }
 
 @Composable
 private fun <T : PickTrackLike> SettingsContent(
+    state: PickSettingsState,
     selected: SnapshotStateList<T>,
-    title: String,
-    onTitleChange: (String) -> Unit,
     titlePlaceholder: String,
-    description: String,
-    onDescriptionChange: (String) -> Unit,
-    cover: PickCover,
-    onReordered: () -> Unit,
-    isSubmitting: Boolean,
-    onOpenCover: () -> Unit,
     onBack: () -> Unit,
-    onPost: () -> Unit,
+    onSubmit: () -> Unit,
 ) {
     Column(Modifier.fillMaxSize()) {
-        SheetNav(stringResource(R.string.pick_settings_title), onBack)
+        SheetNav(stringResource(if (state.editing) R.string.pick_edit else R.string.pick_settings_title), onBack)
         Column(
             Modifier
                 .weight(1f)
@@ -197,12 +203,17 @@ private fun <T : PickTrackLike> SettingsContent(
                 .padding(top = 8.dp, bottom = 24.dp),
         ) {
             Label(stringResource(R.string.pick_cover))
-            Box(Modifier.size(96.dp).clickable(onClick = onOpenCover)) {
-                AsyncImage(
-                    model = coverUrl(cover, selected.firstOrNull()),
+            Box(
+                Modifier.size(96.dp).clickable {
+                    Analytics.capture("pick_cover_picker_opened")
+                    state.showCoverPicker = true
+                },
+            ) {
+                CoverArt(
+                    url = state.cover.url(selected)?.itunesArtworkUrl(600),
+                    background = DSColor.surface,
+                    modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(DSRadius.medium)),
                     contentDescription = stringResource(R.string.pick_cover_choose),
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(DSRadius.medium)).background(DSColor.surface),
                 )
                 // ✎ 배지 → 커버 고르기
                 Box(
@@ -218,18 +229,18 @@ private fun <T : PickTrackLike> SettingsContent(
 
             Label(stringResource(R.string.pick_title_label), Modifier.padding(top = 24.dp))
             OutlineField(
-                value = title,
-                onValueChange = { if (it.length <= PickTitle.MAX_LENGTH && '\n' !in it) onTitleChange(it) },
+                value = state.title,
+                onValueChange = { if (it.length <= PickTitle.MAX_LENGTH && '\n' !in it) state.title = it },
                 placeholder = titlePlaceholder,
                 singleLine = true,
             )
 
             Label(stringResource(R.string.pick_description_label), Modifier.padding(top = 24.dp))
             OutlineField(
-                value = description,
+                value = state.description,
                 onValueChange = {
                     if (it.length <= PICK_DESCRIPTION_MAX && it.count { c -> c == '\n' } <= PICK_DESCRIPTION_MAX_NEWLINES) {
-                        onDescriptionChange(it)
+                        state.description = it
                     }
                 },
                 placeholder = stringResource(R.string.pick_description_placeholder),
@@ -237,7 +248,7 @@ private fun <T : PickTrackLike> SettingsContent(
             )
 
             Label(stringResource(R.string.pick_track_count, selected.size), Modifier.padding(top = 24.dp))
-            ReorderableTracks(selected, onReordered)
+            ReorderableTracks(selected) { state.reordered = true }
         }
         HorizontalDivider(color = DSColor.borderLight)
         Box(
@@ -248,11 +259,16 @@ private fun <T : PickTrackLike> SettingsContent(
                 .height(52.dp)
                 .clip(RoundedCornerShape(DSRadius.medium))
                 .background(DSColor.brand)
-                .clickable(enabled = !isSubmitting, onClick = onPost),
+                .clickable(enabled = !state.isSubmitting, onClick = onSubmit),
             contentAlignment = Alignment.Center,
         ) {
             Text(
-                stringResource(if (isSubmitting) R.string.pick_posting else R.string.pick_post),
+                stringResource(
+                    when {
+                        state.editing -> if (state.isSubmitting) R.string.pick_saving else R.string.save
+                        else -> if (state.isSubmitting) R.string.pick_posting else R.string.pick_post
+                    },
+                ),
                 fontSize = 16.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = Color.White,
@@ -324,21 +340,21 @@ private fun <T : PickTrackLike> ReorderableTracks(selected: SnapshotStateList<T>
 }
 
 /**
- * 커버 고르기(시안 `pick-cover`). 큰 미리보기 240 · 「고른 곡의 앨범 커버」(첫 곡) · 「내 사진」(맨 앞은 늘 + 칸).
- * 칸을 누르면 미리보기가 바뀌고 brand 2 테두리(들어올 땐 테두리 없음). 확인 = 적용, 뒤로 = 안 바뀜.
+ * 커버 고르기(시안 `pick-cover`). 큰 미리보기 240 · 「고른 곡의 앨범 커버」(고른 곡 전부) · 「내 사진」(맨 앞은 늘 + 칸).
+ * 지금 커버인 칸에 brand 2 테두리(들어올 때부터). 칸을 누르면 미리보기가 바뀌고, 확인 = 적용, 뒤로 = 안 바뀜.
  */
 @Composable
 private fun CoverPicker(
-    first: PickTrackLike?,
+    tracks: List<PickTrackLike>,
     current: PickCover,
     onBack: () -> Unit,
     onConfirm: (PickCover) -> Unit,
+    onConnectionLost: () -> Unit,
 ) {
     BackHandler(onBack = onBack)
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var pending by remember { mutableStateOf(current) }
-    var touched by remember { mutableStateOf(false) }
     var photos by remember { mutableStateOf<List<Api.CoverPhoto>>(emptyList()) }
     var uploading by remember { mutableStateOf(false) }
 
@@ -350,16 +366,26 @@ private fun CoverPicker(
         if (uri == null) return@rememberLauncherForActivityResult
         uploading = true
         scope.launch {
+            // 사진 읽기 실패도 IOException일 수 있어 업로드와 따로 잡는다 — 섞으면 연결이 끊긴 것으로 보인다.
+            val jpeg = runCatching { withContext(Dispatchers.Default) { squareCoverJpeg(context, uri) } }.getOrNull()
             val result = runCatching {
-                val jpeg = withContext(Dispatchers.Default) { squareCoverJpeg(context, uri) }
-                Session.api.uploadCoverPhoto(jpeg)
+                failWhenOffline(context) { Session.api.uploadCoverPhoto(checkNotNull(jpeg)) }
             }
-            Analytics.capture("pick_cover_photo_uploaded", mapOf("ok" to result.isSuccess))
+            ensureActive()
             result.onSuccess { photo ->
-                photos = listOf(photo) + photos
+                Analytics.capture("pick_cover_photo_uploaded", mapOf("ok" to true))
+                photos = listOf(photo) + photos.filterNot { it.id == photo.id }
                 pending = PickCover.Photo(photo)
-                touched = true
-            }.onFailure { DSToast.show(context.getString(R.string.pick_cover_upload_failed)) }
+            }.onFailure { error ->
+                val reason = when {
+                    jpeg == null -> "read"
+                    error is ApiException -> error.code ?: "server"
+                    else -> "network"
+                }
+                Analytics.capture("pick_cover_photo_uploaded", mapOf("ok" to false, "reason" to reason))
+                if (error.isConnectionFailure) onConnectionLost()
+                else DSToast.show(context.getString(R.string.pick_cover_upload_failed))
+            }
             uploading = false
         }
     }
@@ -368,28 +394,36 @@ private fun CoverPicker(
     Column(Modifier.fillMaxSize()) {
         SheetNav(stringResource(R.string.pick_cover_choose), onBack)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(top = 8.dp, bottom = 24.dp)) {
-            AsyncImage(
-                model = coverUrl(pending, first),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
+            CoverArt(
+                url = pending.url(tracks)?.itunesArtworkUrl(600),
+                background = DSColor.surface,
                 modifier = Modifier
                     .align(Alignment.CenterHorizontally)
                     .size(240.dp)
-                    .clip(RoundedCornerShape(DSRadius.large))
-                    .background(DSColor.surface),
+                    .clip(RoundedCornerShape(DSRadius.large)),
             )
 
             Label(stringResource(R.string.pick_cover_album), Modifier.padding(horizontal = 20.dp).padding(top = 28.dp))
-            if (first != null) {
-                Row(
-                    Modifier.padding(horizontal = 20.dp).fillMaxWidth().clickable { pending = PickCover.Album; touched = true },
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    CoverCell(first.artworkUrl.itunesArtworkUrl(200), selected = touched && pending == PickCover.Album)
-                    Column(Modifier.weight(1f)) {
-                        Text(first.trackName, style = DSTypography.bodyMedium, color = DSColor.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(first.artistName, fontSize = 13.sp, color = DSColor.textTertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                items(tracks, key = { it.trackId }) { track ->
+                    Column(
+                        Modifier.width(72.dp).clickable { pending = PickCover.Album(track.trackId) },
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        CoverCell(
+                            track.artworkUrl.itunesArtworkUrl(200),
+                            selected = pending.albumTrack(tracks)?.trackId == track.trackId,
+                        )
+                        Text(
+                            track.trackName,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = DSColor.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
+                        Text(track.artistName, fontSize = 11.sp, color = DSColor.textTertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
@@ -420,8 +454,8 @@ private fun CoverPicker(
                     }
                 }
                 items(photos, key = { it.id }) { photo ->
-                    Box(Modifier.clickable { pending = PickCover.Photo(photo); touched = true }) {
-                        CoverCell(photo.url, selected = touched && (pending as? PickCover.Photo)?.photo?.id == photo.id)
+                    Box(Modifier.clickable { pending = PickCover.Photo(photo) }) {
+                        CoverCell(photo.url, selected = pending.isPhoto(photo))
                     }
                 }
             }
@@ -432,7 +466,7 @@ private fun CoverPicker(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                stringResource(if (pending is PickCover.Photo) R.string.pick_cover_set_photo else R.string.pick_cover_set_album),
+                stringResource(if (pending is PickCover.Album) R.string.pick_cover_set_album else R.string.pick_cover_set_photo),
                 style = DSTypography.body,
                 color = DSColor.textSecondary,
                 modifier = Modifier.weight(1f),
@@ -450,23 +484,28 @@ private fun CoverPicker(
     }
 }
 
+private fun PickCover.isPhoto(photo: Api.CoverPhoto): Boolean = when (this) {
+    is PickCover.Album -> false
+    is PickCover.Photo -> this.photo.id == photo.id
+    is PickCover.Current -> url == photo.url
+}
+
 @Composable
 private fun CoverCell(url: String, selected: Boolean) {
-    AsyncImage(
-        model = url,
-        contentDescription = null,
-        contentScale = ContentScale.Crop,
+    val shape = RoundedCornerShape(DSRadius.medium)
+    CoverArt(
+        url = url,
+        background = DSColor.surface,
         modifier = Modifier
             .size(72.dp)
-            .clip(RoundedCornerShape(DSRadius.medium))
-            .background(DSColor.surface)
-            .let { if (selected) it.border(BorderStroke(2.dp, DSColor.brand), RoundedCornerShape(DSRadius.medium)) else it },
+            .clip(shape)
+            .let { if (selected) it.border(BorderStroke(2.dp, DSColor.brand), shape) else it },
     )
 }
 
-/** 검수 차단 카드 — 광고성 동의 팝업과 같은 모양(폭 화면−40·안쪽 20·사이 14·반경 24), 버튼 한 칸. */
+/** 알림 카드 — 광고성 동의 팝업과 같은 모양(폭 화면−40·안쪽 20·사이 14·반경 24), 「확인」 한 칸. */
 @Composable
-private fun BlockedCard(onConfirm: () -> Unit) {
+private fun NoticeCard(title: String, message: String, onConfirm: () -> Unit) {
     Column(
         Modifier
             .padding(horizontal = 20.dp)
@@ -477,15 +516,9 @@ private fun BlockedCard(onConfirm: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
+        Text(title, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = DSColor.textPrimary, textAlign = TextAlign.Center)
         Text(
-            stringResource(R.string.pick_cover_blocked_title),
-            fontSize = 18.sp,
-            fontWeight = FontWeight.Bold,
-            color = DSColor.textPrimary,
-            textAlign = TextAlign.Center,
-        )
-        Text(
-            stringResource(R.string.pick_cover_blocked_message),
+            message,
             fontSize = 14.sp,
             lineHeight = (14 * 1.66f).sp,
             color = DSColor.textSecondary,
@@ -546,9 +579,4 @@ private fun SheetNav(title: String, onBack: () -> Unit) {
 @Composable
 private fun Label(text: String, modifier: Modifier = Modifier) {
     Text(text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = DSColor.textSecondary, modifier = modifier.padding(bottom = 10.dp))
-}
-
-private fun coverUrl(cover: PickCover, first: PickTrackLike?): String? = when (cover) {
-    is PickCover.Photo -> cover.photo.url
-    PickCover.Album -> first?.artworkUrl?.itunesArtworkUrl(600)
 }

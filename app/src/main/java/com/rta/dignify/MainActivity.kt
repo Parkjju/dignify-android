@@ -1,5 +1,6 @@
 package com.rta.dignify
 
+import com.rta.dignify.feature.picks.PickLink
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -134,7 +135,7 @@ class MainActivity : ComponentActivity() {
         PredictedType.init(applicationContext)
         // 채널이 없으면 도착한 알림이 조용히 버려진다. 만들어두는 건 권한과 무관하다.
         Push.ensureChannel(applicationContext)
-        captureOpenSource(intent)
+        captureOpenSource(intent, restored = savedInstanceState != null)
         // 아트워크가 화면을 꽉 채우는 지면이라 시스템 바 뒤까지 그린다.
         enableEdgeToEdge()
         setContent { DignifyApp() }
@@ -156,11 +157,13 @@ class MainActivity : ComponentActivity() {
      * 목적지 분기는 [Session.onPushOpened]가 한다 — 여기서 갈라 두면 액티비티가 탭 상태를
      * 알아야 하고, 온보딩 중에 도착한 푸시가 갈 곳을 잃는다.
      */
-    private fun captureOpenSource(intent: Intent?) {
-        // 링크 인텐트는 extras가 없을 수 있어 extras보다 먼저 본다. 지금은 매니페스트에 링크
-        // intent-filter가 없어 들어올 일이 없다 — 공유 링크를 붙이면 등록만 하면 찍힌다(iOS와 같은 이름).
-        if (intent?.action == Intent.ACTION_VIEW && intent.data != null) {
+    private fun captureOpenSource(intent: Intent?, restored: Boolean = false) {
+        // 링크 인텐트는 extras가 없을 수 있어 extras보다 먼저 본다.
+        if (intent?.action == Intent.ACTION_VIEW) {
+            // 화면 복원과 최근 앱에서 다시 열기는 옛 링크를 그대로 또 준다 — 링크를 누른 게 아니다.
+            if (restored || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
             AppOpen.openedBy("app_opened_link")
+            PickLink.parse(intent.dataString.orEmpty())?.let { Session.pendingPickLink = it }
             return
         }
         val extras = intent?.extras ?: return
@@ -300,8 +303,8 @@ private fun MainTabs() {
     var pickStack by remember { mutableStateOf<List<PickRoute>>(emptyList()) }
     var playingPick by remember { mutableStateOf<PickPlay?>(null) }
     val openPick: (Api.PickCard, String, Int?) -> Unit = { card, source, position ->
-        capturePickDetailViewed(card, source, position)
-        pickStack = pickStack + PickRoute.Detail(card.kind, card.id)
+        capturePickDetailViewed(card.kind, card.id, source, position, card.reason)
+        pickStack = pickStack + PickRoute.Detail(card.kind, card.id, source, position)
     }
     val popPick: () -> Unit = { pickStack = pickStack.dropLast(1) }
 
@@ -342,6 +345,16 @@ private fun MainTabs() {
         Session.consumePushTarget()
     }
 
+    // 공유 링크로 연 픽. 뒤로 = 픽 메인.
+    LaunchedEffect(Session.pendingPickLink) {
+        val link = Session.pendingPickLink ?: return@LaunchedEffect
+        Session.pendingPickLink = null
+        capturePickDetailViewed(link.kind, link.id, source = "link")
+        playingPick = null
+        pickStack = listOf(PickRoute.Detail(link.kind, link.id, "link", null))
+        tab = AppTab.PICKS
+    }
+
     Box(Modifier.fillMaxSize()) {
         when (tab) {
             AppTab.FEED -> FeedScreen(bottomInset = barHeight)
@@ -370,6 +383,8 @@ private fun MainTabs() {
                                 is PickRoute.Detail -> PickDetailScreen(
                                     kind = route.kind,
                                     id = route.id,
+                                    source = route.source,
+                                    position = route.position,
                                     onBack = popPick,
                                     onPlay = { card, tracks, start -> playingPick = PickPlay(card, tracks, start) },
                                     onOpenPick = { card, source, position -> openPick(card, source, position) },
@@ -390,7 +405,7 @@ private fun MainTabs() {
                 // 내 픽에서 재생하면 픽 탭으로 넘겨 같은 재생 지면을 쓴다.
                 onPlayPick = {
                     playingPick = null
-                    pickStack = listOf(PickRoute.Detail(PICK_KIND_USER, it.pickId))
+                    pickStack = listOf(PickRoute.Detail(PICK_KIND_USER, it.pickId, "profile", null))
                     tab = AppTab.PICKS
                 },
                 // 추천 기준 곡 빈 화면 「곡 찾으러 가기」. 마이로 돌아왔을 때 빈 화면이 또 반기지 않게 루트로.
@@ -568,7 +583,7 @@ private class PickPlay(val card: Api.PickCard, val tracks: List<Api.FeedItem>, v
 /** 픽 탭 스택 한 칸. */
 private sealed interface PickRoute {
     data class All(val section: PickSection) : PickRoute
-    data class Detail(val kind: String, val id: Long) : PickRoute
+    data class Detail(val kind: String, val id: Long, val source: String, val position: Int?) : PickRoute
 }
 
 /** 맨 위 층만 배치한다. 아래 층은 측정만 하고 안 그려서 그리기·터치가 없고 상태는 남는다. */
@@ -652,7 +667,7 @@ private fun GuestSignInPrompt() {
             modifier = Modifier.padding(top = 16.dp),
         )
         Button(
-            onClick = { Session.requireAccount() },
+            onClick = { Session.requireAccount("mypage") },
             shape = RoundedCornerShape(DSRadius.medium),
             colors = ButtonDefaults.buttonColors(containerColor = DSColor.brand),
             modifier = Modifier

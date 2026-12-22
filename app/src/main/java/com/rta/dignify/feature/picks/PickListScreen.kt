@@ -49,8 +49,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -163,15 +161,19 @@ fun PickListScreen(
         isLoading = false
     }
 
-    LaunchedEffect(Unit) {
-        Analytics.capture("pick_list_viewed")
+    // 픽 수정이 저장되면 다시 받는다.
+    LaunchedEffect(PickEdits.editTick) {
+        if (!Session.pickListLogged) {
+            Session.pickListLogged = true
+            Analytics.capture("pick_list_viewed")
+        }
         load()
     }
 
     val match = PickEdits.visible(home?.match.orEmpty())
     val latest = PickEdits.visible(home?.latest.orEmpty())
     val fire: (Api.PickCard) -> Unit = { card -> scope.launch { PickEdits.toggleFire(card, "list") } }
-    val menuFor: (Api.PickCard) -> (() -> Unit)? = { card -> if (card.isUser) ({ if (Session.requireAccount()) menuTarget = card }) else null }
+    val menuFor: (Api.PickCard) -> (() -> Unit)? = { card -> if (card.isUser) ({ if (Session.requireAccount("pick_menu")) menuTarget = card }) else null }
 
     Box(Modifier.fillMaxSize().background(DSColor.pickBackground)) {
         when {
@@ -182,7 +184,7 @@ fun PickListScreen(
             match.isEmpty() && latest.isEmpty() -> EmptyPicks(
                 failed = loadFailed,
                 onRetry = { scope.launch { load() } },
-                onCompose = { if (Session.requireAccount()) showCompose = true },
+                onCompose = { if (Session.requireAccount("pick_create")) showCompose = true },
                 modifier = Modifier.align(Alignment.Center),
             )
 
@@ -240,7 +242,7 @@ fun PickListScreen(
         if (match.isNotEmpty() || latest.isNotEmpty()) {
             // 탭바 바로 위에 16dp. bottomInset이 내비바까지 포함하므로 이 값이 곧 「탭바 위」다.
             ComposeButton(
-                onClick = { if (Session.requireAccount()) showCompose = true },
+                onClick = { if (Session.requireAccount("pick_create")) showCompose = true },
                 modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = bottomInset + 16.dp),
             )
         }
@@ -597,7 +599,7 @@ private fun EmptyPicks(
  * 픽 `···`. 픽 탭과 프로필의 내 픽 목록이 **같은 시트를 쓴다** — 내 픽에 할 수 있는 일이
  * 두 화면에서 갈리면 어느 쪽이 맞는지 알 수 없다.
  *
- * @param onRename null이면 이름 바꾸기 행이 빠진다(남의 픽).
+ * @param onEdit null이면 「픽 수정」 행이 빠진다(남의 픽).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -605,7 +607,7 @@ internal fun PickMenuSheet(
     isMine: Boolean,
     onDismiss: () -> Unit,
     onDelete: () -> Unit,
-    onRename: (() -> Unit)? = null,
+    onEdit: (() -> Unit)? = null,
     onReport: (() -> Unit)? = null,
     onBlock: (() -> Unit)? = null,
 ) {
@@ -615,8 +617,8 @@ internal fun PickMenuSheet(
             // `onReport == null`도 같이 본다 — 내 픽 목록에서 연 시트는 서버가 isMine을
             // 안 채워 보내도 비어 있으면 안 된다.
             if (isMine || onReport == null) {
-                if (onRename != null) {
-                    MenuRow(Icons.Filled.Edit, stringResource(R.string.pick_rename), false, onRename)
+                if (onEdit != null) {
+                    MenuRow(Icons.Filled.Edit, stringResource(R.string.pick_edit), false, onEdit)
                     HorizontalDivider(Modifier.padding(start = 20.dp), color = DSColor.borderLight)
                 }
                 MenuRow(Icons.Filled.Delete, stringResource(R.string.pick_delete), true, onDelete)
@@ -627,48 +629,6 @@ internal fun PickMenuSheet(
             }
         }
     }
-}
-
-/**
- * 제목 바꾸기 한 칸짜리 알럿. 비워서 저장하면 곡 구성에서 조립한 폴백 제목으로 돌아간다 —
- * 그래서 "지우기"가 아니라 정상 동작이고, 플레이스홀더가 그 결과를 미리 보여준다.
- */
-@Composable
-internal fun PickRenameDialog(
-    current: String?,
-    /** 비워서 저장했을 때 보일 제목. */
-    placeholder: String,
-    onDismiss: () -> Unit,
-    onSubmit: (String?) -> Unit,
-) {
-    var draft by remember { mutableStateOf(current.orEmpty()) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.pick_rename)) },
-        text = {
-            OutlinedTextField(
-                value = draft,
-                onValueChange = { if (it.length <= PickTitle.MAX_LENGTH) draft = it },
-                singleLine = true,
-                placeholder = { Text(placeholder, maxLines = 1) },
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = DSColor.brand,
-                    cursorColor = DSColor.brand,
-                ),
-            )
-        },
-        confirmButton = {
-            TextButton(onClick = { onSubmit(PickTitle.normalized(draft)) }) {
-                Text(stringResource(R.string.save), color = DSColor.brand)
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.cancel), color = DSColor.textSecondary)
-            }
-        },
-        containerColor = DSColor.background,
-    )
 }
 
 @Composable
@@ -864,9 +824,11 @@ private fun ReportDetailDialog(
  *
  * [tracks]가 null이면 곡 목록이 목록 응답에 없어서 상세를 한 번 더 부른다. 실패하면 곡 줄 없이
  * 커버·제목만으로 렌더한다 — 공유가 통째로 막히는 것보다 낫다.
+ *
+ * @param link 이미지와 같이 보낼 픽 링크. 주간 추천은 없다(null).
  */
 @Composable
-internal fun PickShare(pick: Api.Pick, tracks: List<Pair<String, String>>?, onDone: () -> Unit) {
+internal fun PickShare(pick: Api.Pick, tracks: List<Pair<String, String>>?, link: String?, onDone: () -> Unit) {
     val context = LocalContext.current
     var art by remember(pick.pickId) { mutableStateOf<ImageBitmap?>(null) }
     var lines by remember(pick.pickId) { mutableStateOf<List<Pair<String, String>>?>(null) }
@@ -878,7 +840,7 @@ internal fun PickShare(pick: Api.Pick, tracks: List<Pair<String, String>>?, onDo
     }
     val ready = lines ?: return
     val chooser = stringResource(R.string.share)
-    ShareCardRenderer(onRendered = { bmp -> shareBitmap(context, bmp, chooser); onDone() }) {
+    ShareCardRenderer(onRendered = { bmp -> shareBitmap(context, bmp, chooser, text = link); onDone() }) {
         PickShareCard(
             cover = art,
             title = pick.displayTitle(),

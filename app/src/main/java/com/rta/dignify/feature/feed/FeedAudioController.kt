@@ -71,6 +71,9 @@ class FeedAudioController(
      */
     var onDwell: ((Int, Double, Boolean) -> Unit)? = null
 
+    /** 카드가 떠 있던 시간. [beginCard] 한 번에 꼭 한 번 온다([CardDwellTracker]). 계측 전용. */
+    var onCardDwell: ((CardDwell) -> Unit)? = null
+
     /**
      * play()부터 재생 위치가 0을 처음 벗어나기까지(ms). iOS `onPlaybackStart`와 같은 자리.
      * 버퍼링 중엔 위치가 0에 머무르므로 이 값이 곧 무음 구간이다. 계측 전용.
@@ -110,6 +113,7 @@ class FeedAudioController(
     private var currentTrackId: Int? by mutableStateOf(null)
     private var ticker: Job? = null
     private val dwell = DwellTracker()
+    private val cards = CardDwellTracker(SystemClock::elapsedRealtime) { onCardDwell?.invoke(it) }
     private val listens = ListenTracker()
     /** 지연 측정 시작 시각. 소리가 나면 비운다 — 루프로 위치가 0에 돌아와도 다시 안 쏜다. */
     private var playRequestedAt: Long? = null
@@ -135,7 +139,9 @@ class FeedAudioController(
      */
     private val onForegroundChange: (Boolean) -> Unit = { background ->
         if (background) {
-            dwell.markBackground()
+            // 화면을 안 본다. 여기서 안 보내면 앱이 종료될 때 유실된다.
+            endCard()
+            reportDwell(dwell.markBackground())
             // 피드만 이어진다. 마이페이지 프리뷰·픽 작성·시드 고르기는 화면을 떠나면 멈춘다.
             if (!isFeedSession) pauseCurrent()
         }
@@ -318,10 +324,18 @@ class FeedAudioController(
     private fun stopTicker() {
         ticker?.cancel()
         ticker = null
-        val result = dwell.flush()
+        reportDwell(dwell.flush())
+    }
+
+    private fun reportDwell(result: Dwell) {
         val id = currentTrackId
         if (id != null && result.seconds > 0) onDwell?.invoke(id, result.seconds, result.hadBackground)
     }
+
+    /** 카드가 떴다 = `track_viewed`를 찍었다. 끝은 다음 카드·검색·[stop]·백그라운드 중 먼저 온 것. */
+    fun beginCard(trackId: Int, source: String) = cards.begin(trackId, source, AppForeground.isBackground)
+
+    fun endCard() = cards.end()
 
     fun pauseCurrent() {
         val player = players[currentTrackId] ?: return
@@ -353,6 +367,7 @@ class FeedAudioController(
     fun stop() {
         releaseSession()
         AppForeground.removeListener(onForegroundChange)
+        endCard()
         stopTicker()
         players.keys.toList().forEach(::teardown)
         currentTrackId = null

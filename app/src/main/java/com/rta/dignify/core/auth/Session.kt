@@ -12,6 +12,7 @@ import com.rta.dignify.core.network.Api
 import com.rta.dignify.core.network.ApiClient
 import com.rta.dignify.core.network.PrefsTokenStore
 import com.rta.dignify.feature.onboarding.OnboardingMock
+import com.rta.dignify.feature.picks.PickLink
 import com.rta.dignify.feature.push.Push
 import kotlinx.coroutines.MainScope
 
@@ -153,9 +154,16 @@ object Session {
     /** 업데이트 소식 시트가 떠 있나. 그 위로 팝업이 겹치지 않게 피드가 본다. */
     var whatsNewOpen by mutableStateOf(false)
 
+    /** 이번 실행에서 `pick_list_viewed`를 찍었나. 픽 탭은 들어올 때마다 새로 만들어져 화면 안에 두면 매번 찍힌다. */
+    var pickListLogged = false
+
+    /** 공유 링크로 연 픽. 탭과 픽 화면 스택을 아는 `MainTabs`가 읽고 비운다. 로그인 전이면 들어온 뒤에 열린다. */
+    var pendingPickLink by mutableStateOf<PickLink?>(null)
+
     /** 새 실행. 액티비티가 새로 만들어질 때만 부른다(회전·복원은 실행이 아니다). */
     fun countLaunch() {
         promptedThisSession = false
+        pickListLogged = false
     }
 
     /**
@@ -258,9 +266,14 @@ object Session {
     var pendingSignIn by mutableStateOf(false)
         private set
 
-    /** @return 계정이 있으면 true. 없으면 로그인 시트를 띄우고 false. */
-    fun requireAccount(): Boolean {
+    /**
+     * @param source 무엇을 누르다 막혔나(`sign_in_prompted`). iOS와 같은 값: like · track_detail · artist_request ·
+     *   pick_create · pick_reaction · pick_menu · mypage.
+     * @return 계정이 있으면 true. 없으면 로그인 시트를 띄우고 false.
+     */
+    fun requireAccount(source: String): Boolean {
         if (state == AuthState.GUEST) {
+            Analytics.capture("sign_in_prompted", mapOf("source" to source))
             pendingSignIn = true
             return false
         }

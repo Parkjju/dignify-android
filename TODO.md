@@ -76,8 +76,16 @@
 **2026-12-21에 iOS 1.4.0 빌드 37(`5d40be3`)과 이 폴더의 코드를 다시 대조했다.** 아래 목록이 포팅할 것 전부다. iOS 빌드 37은 QA 중이라 뒤에 더 바뀔 수 있다.
 iOS 기준 파일은 괄호 안. 이름·속성은 두 앱이 같아야 한다.
 
+**코드 끝 (2026-12-21, 브랜치 `feature/picks-1.4.0`, 컴파일·유닛 테스트·lint 통과). 실기기에서는 아직 안 돌렸다.** 남은 것:
+- [ ] 실기기 확인: 픽 수정(메뉴·프로필 두 곳, 저장 뒤 메인·전체보기·상세·프로필) · 커버를 두 번째 곡으로 고르고 순서 바꾸기 · 비행기 모드 팝업(전체보기·사진 업로드·올리기) · 🔥 튐과 진동 · 긴 곡명 · 신고 성공/실패 토스트 · 지워진 픽 · 게스트의 아티스트 요청
+- [ ] 실기기 확인(링크): `adb shell am start -a android.intent.action.VIEW -d "dignify://pick/user/{id}"` — 앱이 꺼져 있을 때·켜져 있을 때·로그인 전. `launchMode`를 `singleTask`로 바꿨으니 알림 탭과 구글 로그인, 사진 고르기도 같이 본다
+- [ ] 공유: 카카오톡·문자에 이미지와 링크가 같이 가는지, **인스타그램에 이미지가 그대로 가는지**
+- [ ] `assetlinks.json` + `pick.html` 안드로이드 처리 + 웹 배포(아래 「공유 링크」)
+- [ ] What's New 네 번째 줄(아래 「릴리즈」) · Play 데이터 보안 양식 · 업로드
+- iOS엔 있고 여기 목록엔 없던 것: 닉네임 신고 뒤 「차단할까요?」 팝업은 안 만들었다. 내 픽 🔥 50%는 맞췄다
+
 **시작 순서**
-- [ ] **0. 커밋 안 된 1.4.0 작업부터 커밋한다.** 12-02에 만든 Picks 화면(수정 14개 + 새 파일 6개: `PickDetailScreen`·`PickAllScreen`·`PickSettingsStep`·`PickTiles`·`PickActions`·`CoverImage`)이 아직 작업 폴더에만 있다. 매니페스트의 `uses-feature portrait` 수정도 여기 섞여 있다
+- [x] **0. 커밋 안 된 1.4.0 작업부터 커밋한다.** 12-02에 만든 Picks 화면(수정 14개 + 새 파일 6개: `PickDetailScreen`·`PickAllScreen`·`PickSettingsStep`·`PickTiles`·`PickActions`·`CoverImage`)이 아직 작업 폴더에만 있다. 매니페스트의 `uses-feature portrait` 수정도 여기 섞여 있다
 - 1. 새 픽 올리기 · 커버 고르기 · 픽 수정: 같은 화면(`PickComposeSheet`·`PickSettingsStep`)과 같은 요청을 고치므로 묶어서 한다. 서버는 배포돼 있다(`b9f0893`)
 - 2. 상세 한 번에 그리기 · 삭제된 픽 · 공유 링크: `PickDetailScreen`과 `MainActivity`의 픽 화면 스택을 같이 고친다
 - 3. 네트워크 팝업 · 흐르는 곡명 · 기본 이미지 · 🔥 튐과 진동
@@ -85,7 +93,7 @@ iOS 기준 파일은 괄호 안. 이름·속성은 두 앱이 같아야 한다.
 - 5. What's New · 버전 · 실기기 확인 · Play 제출
 
 **계측**
-- [ ] **새 이벤트 `track_card_dwell` — 카드가 떠 있던 시간** (iOS `FeedAudioController.beginCard`·`endCard`, `FeedView.logCardDwell`)
+- [x] **새 이벤트 `track_card_dwell` — 카드가 떠 있던 시간** (iOS `FeedAudioController.beginCard`·`endCard`, `FeedView.logCardDwell`)
   - 왜: `track_dwell`은 소리가 난 시간이라, 소리가 나기 전에 넘긴 곡은 안 온다. 그래서 `dwell ÷ viewed`가 재생 지연과 넘기는 속도에 흔들린다(기획 결정 2026-12-09)
   - 속성: `track_id` · `seconds`(소수 첫째 자리) · `source` · `background`
   - 시작: `track_viewed`를 **실제로 찍은 순간**(`onTrackViewed`의 중복 가드를 통과했을 때). 재생 시작을 기다리지 않는다
@@ -94,55 +102,55 @@ iOS 기준 파일은 괄호 안. 이름·속성은 두 앱이 같아야 한다.
   - `source`·`background`는 **시작할 때 값을 잡아 둔다.** 끝날 때 읽으면 이미 검색 상태이거나 백그라운드라 `track_viewed`와 어긋난다
   - 일시정지해도 시간은 계속 간다(카드를 보고 있는 시간이다). `track_dwell`은 이름·뜻 그대로 둔다
   - 테스트: 재생 없이 넘겨도 한 건 · 백그라운드 나갔다 돌아와 넘겨도 한 건 · `stop()` 두 번에도 한 건
-- [ ] **`track_dwell`: 백그라운드 진입 때 그때까지의 몫을 먼저 보낸다** (iOS `FeedAudioController.enterBackground`)
+- [x] **`track_dwell`: 백그라운드 진입 때 그때까지의 몫을 먼저 보낸다** (iOS `FeedAudioController.enterBackground`)
   - 지금은 `DwellTracker.markBackground()`로 표시만 해서, 나간 뒤 앱이 종료되면 마지막 곡이 빠진다
   - 나가기 전 몫은 `background = false`, 이어진 재생분은 다음 flush 때 `background = true`. 한 곡에 두 건이 올 수 있다
   - ⚠️ 재생 위치는 이어지므로 보낸 만큼을 빼야 한다. 안 빼면 나가기 전 시간이 두 번 들어간다(5초에 나가 12초에서 넘기면 5 + 7)
-- [ ] **`pick_list_viewed`는 앱 실행당 한 번** (iOS `PickListView.didLogView`). 지금은 `LaunchedEffect(Unit)`이 픽 탭에 들어올 때마다 다시 돈다. 컴포지션이 사라지므로 화면 밖(프로세스 단위)에 기억할 것
-- [ ] **`pick_opened`에 `source`·`position` 추가** (iOS `PickDetailView`). 안드로이드는 `pick_id`·`kind`·`mode`·`track_index`·`reason`만 싣는다. QA EV-02의 「진입 위치」가 이것이고, 옛 쿼리의 `source != 'profile'`도 이 값을 쓴다
+- [x] **`pick_list_viewed`는 앱 실행당 한 번** (iOS `PickListView.didLogView`). 지금은 `LaunchedEffect(Unit)`이 픽 탭에 들어올 때마다 다시 돈다. 컴포지션이 사라지므로 화면 밖(프로세스 단위)에 기억할 것
+- [x] **`pick_opened`에 `source`·`position` 추가** (iOS `PickDetailView`). 안드로이드는 `pick_id`·`kind`·`mode`·`track_index`·`reason`만 싣는다. QA EV-02의 「진입 위치」가 이것이고, 옛 쿼리의 `source != 'profile'`도 이 값을 쓴다
   - `PickRoute.Detail(kind, id)`가 두 값을 안 들고 있어 상세가 모른다. `openPick`이 받은 `source`·`position`을 `PickRoute.Detail`에 실어 넘길 것
-- [ ] **프로필에서 연 `pick_detail_viewed`에 `kind`가 없다** (`MyPicks.kt`). 옛 `is_official`을 보내고 있다. `kind: user`로 바꾼다(2026-12-21 대조에서 찾음)
+- [x] **프로필에서 연 `pick_detail_viewed`에 `kind`가 없다** (`MyPicks.kt`). 옛 `is_official`을 보내고 있다. `kind: user`로 바꾼다(2026-12-21 대조에서 찾음)
 
 **새 픽 올리기** (`PickComposeSheet.kt` `onPost`)
-- [ ] **자동 제목이 금칙어에 걸리면 제목 없이 다시 올린다** (iOS `PickComposeView.post`). 제목을 비우면 곡명·가수명으로 만든 제목을 보내는데, 거기 금칙어가 있으면 400 `PICK_TITLE_BLOCKED`로 막힌다. 유저가 고칠 제목이 없다
+- [x] **자동 제목이 금칙어에 걸리면 제목 없이 다시 올린다** (iOS `PickComposeView.post`). 제목을 비우면 곡명·가수명으로 만든 제목을 보내는데, 거기 금칙어가 있으면 400 `PICK_TITLE_BLOCKED`로 막힌다. 유저가 고칠 제목이 없다
   - 유저가 **직접 쓴 제목이면 재시도하지 않는다.** 소개가 걸려도 같은 코드라 재시도에서 다시 막히고, 그땐 아래 문구를 보인다
   - 재시도로 올라갔으면 화면에 남길 제목도 비운다. 픽 수정에서도 똑같이 동작한다
-- [ ] **`PICK_TITLE_BLOCKED`이면 서버 문구를 토스트로 보인다.** 지금은 검수 차단 말고는 전부 `pick_publish_failed`라 왜 막혔는지 알 수 없다. 서버가 제목/소개를 가려 언어에 맞는 `message`를 준다
+- [x] **`PICK_TITLE_BLOCKED`이면 서버 문구를 토스트로 보인다.** 지금은 검수 차단 말고는 전부 `pick_publish_failed`라 왜 막혔는지 알 수 없다. 서버가 제목/소개를 가려 언어에 맞는 `message`를 준다
 
 **상세**
-- [ ] **상세와 다른 픽을 둘 다 받은 뒤 한 번에 그린다** (iOS `eabdc33`). 지금은 다른 픽이 늦게 와서 아래 영역이 나중에 끼어든다. 다른 픽이 실패하면 그 줄만 숨긴다
-- [ ] **지워진 픽이면 「삭제된 픽이에요」 / en "This pick was deleted"** (iOS `PickDetailView.isGone`). 상세가 404 `PICK_DOES_NOT_EXIST`일 때만 보이고, 다시 시도 버튼은 없다. `pick_unavailable`을 한 번 보낸다
+- [x] **상세와 다른 픽을 둘 다 받은 뒤 한 번에 그린다** (iOS `eabdc33`). 지금은 다른 픽이 늦게 와서 아래 영역이 나중에 끼어든다. 다른 픽이 실패하면 그 줄만 숨긴다
+- [x] **지워진 픽이면 「삭제된 픽이에요」 / en "This pick was deleted"** (iOS `PickDetailView.isGone`). 상세가 404 `PICK_DOES_NOT_EXIST`일 때만 보이고, 다시 시도 버튼은 없다. `pick_unavailable`을 한 번 보낸다
   - ⚠️ `ApiClient.pickBoardDetail`은 상태 코드를 안 보고 `.body()`로 바로 푼다. `expectSuccess`가 꺼져 있어 지금은 404도 일반 로딩 실패로 보인다. 상태와 `ErrorBody.code`를 먼저 확인할 것
 
 **QA 추가 반영 (2026-12-10, iOS 코드 들어감)**
-- [ ] **네트워크가 끊기면 팝업** (iOS `connectionLostPopup`) — 전체보기 이어 받기 · 커버 사진 업로드 · 올리기. 제목 「네트워크 연결이 끊어졌어요」, 설명 「Wifi 혹은 데이터 연결을 확인해 주세요」, 확인 한 칸 / en "Network connection lost", "Check your Wi-Fi or mobile data."
+- [x] **네트워크가 끊기면 팝업** (iOS `connectionLostPopup`) — 전체보기 이어 받기 · 커버 사진 업로드 · 올리기. 제목 「네트워크 연결이 끊어졌어요」, 설명 「Wifi 혹은 데이터 연결을 확인해 주세요」, 확인 한 칸 / en "Network connection lost", "Check your Wi-Fi or mobile data."
   - 연결 실패·시간 초과에만. 서버가 답한 실패는 지금처럼 토스트, 취소된 요청엔 안 띄운다. 입력값은 그대로 둔다
   - 전체보기는 스크롤할 때마다 다시 부르므로 끊긴 동안 한 번만 띄운다
   - 뜰 때 `network_error_shown`(`screen`: `pick_all` / `pick_cover` / `pick_settings`)
   - 커버 사진 업로드 중에는 시간 초과를 기다리지 않는다. 기기 연결이 1초 넘게 끊기면 업로드를 멈추고 바로 띄운다(iOS `Connectivity.waitUntilLost`, QA 129행)
-- [ ] **긴 곡명은 한 방향으로만** (iOS `MarqueeText`) — 1.5초 멈춤 → 같은 글자가 40 뒤에서 따라오며 한 바퀴. 되돌아오지 않는다
+- [x] **긴 곡명은 한 방향으로만** (iOS `MarqueeText`) — 1.5초 멈춤 → 같은 글자가 40 뒤에서 따라오며 한 바퀴. 되돌아오지 않는다
   - 이제 `basicMarquee`와 같은 동작이다. 직접 만든 `Marquee`(`PickDetailScreen.kt`)를 `basicMarquee`(간격 40dp · 30dp/s · 멈춤 1.5초)로 바꿀 수 있는지 먼저 볼 것. 행마다 엇갈리는 시작과 오른쪽 끝 12dp 흐림, 애니메이션을 끈 기기의 말줄임은 유지한다
-- [ ] **커버가 없거나 못 받으면 음표 기본 이미지** (iOS `RemoteImage.missingIcon`) — 받는 중엔 안 보인다
-- [ ] **🔥를 켤 때 1.35배로 튐** (iOS `PickFireButton`) — 피드 좋아요 버튼과 같은 0.3초. 끌 때는 안 튄다
-- [ ] **🔥를 켤 때 진동** — 튀는 것과 같은 순간에만
-- [ ] **커버를 고른 곡 전부에서 고르기** (iOS `ComposeCover`·`PickCoverPicker`) — `POST /picks`의 `coverTrackId`. 직접 고르면 순서를 바꿔도 그 곡에 남고, 안 고르면 첫 곡을 따라간다(아무것도 안 보냄). 고른 곡이 빠지면 첫 곡. 지금 커버인 칸은 들어올 때부터 테두리
+- [x] **커버가 없거나 못 받으면 음표 기본 이미지** (iOS `RemoteImage.missingIcon`) — 받는 중엔 안 보인다
+- [x] **🔥를 켤 때 1.35배로 튐** (iOS `PickFireButton`) — 피드 좋아요 버튼과 같은 0.3초. 끌 때는 안 튄다
+- [x] **🔥를 켤 때 진동** — 튀는 것과 같은 순간에만
+- [x] **커버를 고른 곡 전부에서 고르기** (iOS `ComposeCover`·`PickCoverPicker`) — `POST /picks`의 `coverTrackId`. 직접 고르면 순서를 바꿔도 그 곡에 남고, 안 고르면 첫 곡을 따라간다(아무것도 안 보냄). 고른 곡이 빠지면 첫 곡. 지금 커버인 칸은 들어올 때부터 테두리
   - `coverTrackId`는 같은 요청의 `trackIds`에 있어야 하고 `coverPhotoId`와 같이 보내면 400이다
   - 위 「새 픽 설정」의 「직접 고른 앨범 커버여도 첫 곡을 따라간다」는 이 규칙으로 대체됐다
-- [ ] **픽 수정** (iOS `PickComposeView(editing:)`): 메뉴 「제목 수정」 → 「픽 수정」. 새 픽 설정 화면을 그대로 쓰고 `PUT /picks/{id}`(204)로 저장한다. 픽 탭과 프로필 「내가 만든 픽」 두 곳에서 연다
+- [x] **픽 수정** (iOS `PickComposeView(editing:)`): 메뉴 「제목 수정」 → 「픽 수정」. 새 픽 설정 화면을 그대로 쓰고 `PUT /picks/{id}`(204)로 저장한다. 픽 탭과 프로필 「내가 만든 픽」 두 곳에서 연다
   - 고칠 수 있는 것은 제목·소개·커버·곡 순서다. 곡을 더하거나 빼지 못한다(서버가 400)
   - **통째로 바꾸는 요청이다.** 빠진 키는 지워진다. 안 바꾼 사진은 `keepCover: true`로 보내고, 이때 `coverPhotoId`·`coverTrackId`는 안 보낸다
   - 들어올 때 커버: 커버 주소가 곡의 앨범 주소와 같으면 그 곡(첫 곡이면 「첫 곡을 따라감」), 아니면 올려 둔 사진
   - 자동 제목으로 올린 픽은 제목 칸을 비운 채 연다. 자동 제목이 30자를 넘으면 잘린 채 저장되기 때문이다
   - 저장하면 토스트 「픽을 수정했어요」. 메인·전체보기·상세·프로필이 모두 바뀌어야 한다. 지금 `PickEdits`는 제목·🔥·삭제만 다루므로 커버를 더하고, 상세·메인·프로필은 다시 받는다
   - 다 되면 제목만 고치던 폼과 `PickTitle.rename`·`PickEdits.rename`은 지운다
-- [ ] **이벤트 맞추기** (iOS 빌드 35). 정본은 `../09_analytics_queries.md`
+- [x] **이벤트 맞추기** (iOS 빌드 35). 정본은 `../09_analytics_queries.md`
   - `sign_in_prompted` `source`: `like` · `track_detail` · `artist_request` · `pick_create` · `pick_reaction` · `pick_menu` · `mypage`. `Session.requireAccount()`에 `source` 인자를 더해 한 곳에서 찍는다
   - ⚠️ `artist_request`만 이 함수를 안 거친다. 검색 결과의 아티스트 요청 버튼(`FeedScreen.kt`의 `showRequest`)이 로그인 확인 없이 시트를 연다. iOS처럼 게스트면 로그인 화면을 띄울 것
   - `pick_edit_opened`(`pick_id`) · `pick_edit_failed`(`pick_id`, `reason`: server / network / blocked). 수정 실패를 `pick_submit_failed`로 보내지 말 것
   - `pick_edited`: `pick_id` · `reordered` · `has_desc` · `title_changed` · `desc_changed` · `cover_changed` · `cover_type`. `pick_renamed`는 없앤다
   - `pick_created`에 `cover_chosen`(앨범을 직접 골랐나)
   - `pick_unavailable`(`pick_id`, `kind`, `source`) · `network_error_shown`(`screen`)
-- [ ] **공유 링크** (iOS `PickLink`): `https://dignify.web.app/pick/{user|editor}/{id}`. 주간 추천은 본인만 볼 수 있어 링크가 없다. 「링크 복사」와 카카오 SDK는 쓰지 않기로 했으니 만들지 않는다
+- [ ] **공유 링크** (iOS `PickLink`) — 앱 쪽 보내기·받기·열기는 됐다. 웹의 `assetlinks.json`과 `pick.html`이 남았다: `https://dignify.web.app/pick/{user|editor}/{id}`. 주간 추천은 본인만 볼 수 있어 링크가 없다. 「링크 복사」와 카카오 SDK는 쓰지 않기로 했으니 만들지 않는다
   - 보내기: 문자·메일·카카오톡에 카드 이미지와 링크가 같이 가야 한다. `shareBitmap`에 이미 `text` 인자가 있으니 `PickShare`에서 링크를 넘기면 된다. iOS는 인스타그램엔 이미지만 보내므로, 인스타그램 공유가 그대로 되는지 기기에서 확인
   - 받기: 매니페스트에 `https://dignify.web.app/pick/` App Links(`autoVerify`)와 `dignify://pick/…` 필터를 단다. `MainActivity`에 `launchMode`가 없어 앱이 켜져 있을 때 화면이 하나 더 생길 수 있으니 같이 정할 것
   - 열기: 픽 탭 → 그 픽 상세(`source: link`). `captureOpenSource`는 지금 `app_opened_link`만 찍고 끝나므로 주소를 읽는 코드를 더한다. `weekly`·숫자가 아닌 id·다른 호스트는 무시. 로그인 전이면 들어온 뒤에 연다
@@ -153,26 +161,26 @@ iOS 기준 파일은 괄호 안. 이름·속성은 두 앱이 같아야 한다.
 - 검색 첫 결과의 `track_viewed`: 안드로이드는 이미 찍힌다. iOS만 고쳤다
 
 **신고 (2026-12-21, iOS `PickMenuHost.report`)**
-- [ ] **신고는 접수된 뒤에만 픽을 숨긴다.** 지금 `PickActions.kt`는 보내기 전에 숨기고 응답을 안 봐서, 실패해도 신고된 것처럼 보인다. `pick_reported`도 접수된 뒤에 찍는다
-  - 성공 토스트: ko 「신고해줘서 고마워요. 확인해볼게요.」(QA가 새 문구를 주기로 함, 지금 안드로이드엔 토스트가 없다) / en "Thanks — we'll take a look."
+- [x] **신고는 접수된 뒤에만 픽을 숨긴다.** 지금 `PickActions.kt`는 보내기 전에 숨기고 응답을 안 봐서, 실패해도 신고된 것처럼 보인다. `pick_reported`도 접수된 뒤에 찍는다
+  - 성공 토스트: 제목 「신고가 접수되었어요.」, 설명 「빠르게 확인 후 안내드릴게요.」(QA 37행, 2026-12-21 확정) / en "Report received.", "We'll review it soon and get back to you." 지금 안드로이드엔 토스트가 없다. `DSToast.show(title, body)`를 쓰면 된다
   - 실패 토스트: ko 「신고를 보내지 못했어요. 다시 시도해주세요.」 / en "Couldn't send your report. Please try again."
   - 이 클라이언트는 4xx·5xx에 예외를 안 던지므로 `status.isSuccess()`를 볼 것
 
 **릴리즈**
-- [ ] What's New 1.4.0 (`Changelog.kt` + `strings.xml`) — iOS와 같은 문구
+- [ ] What's New 1.4.0 (`Changelog.kt` + `strings.xml`) — 앞 세 줄은 넣었다. 네 번째 줄은 문구 결정 대기 — iOS와 같은 문구
   - ko 「Picks 화면이 새로워졌어요. 위에는 내 취향과 겹치는 픽, 아래에는 새로 올라온 픽이 보여요.」 / en "Picks has a new look: picks that match your taste up top, the newest ones below."
   - ko 「픽을 누르면 곡 목록부터 보여 드려요. 전체 재생도, 원하는 곡부터 듣기도 할 수 있어요.」 / en "Tap a pick to see its tracks first, then play it all or start from any track."
   - ko 「픽을 만들 때 한 줄 소개를 쓰고, 곡 순서를 바꾸고, 내 사진을 커버로 쓸 수 있어요.」 / en "When you make a pick, add a one-line intro, reorder tracks, and use your own photo as the cover."
   - ko 「픽 카드를 길게 누르면 신고·차단이나 제목 수정·삭제를 할 수 있어요.」 / en "Press and hold a pick card to report, block, rename, or delete."
   - ⚠️ 네 번째 줄의 「제목 수정」은 픽 수정이 들어오기 전 문구다. iOS도 아직 안 고쳤다. 두 앱 문구를 같이 정한 뒤 넣을 것
-- [ ] 버전 1.4.0, `versionCode` 18 이상 (지금 `17` / `1.3.2`). 노트의 `version`은 `versionName`과 글자까지 같아야 새 소식 화면이 뜬다
+- [x] 버전 1.4.0, `versionCode` 18 이상 (지금 `17` / `1.3.2`). 노트의 `version`은 `versionName`과 글자까지 같아야 새 소식 화면이 뜬다
 - [ ] Play Console 데이터 보안 양식에 사진 수집을 더할지 확인한다. 1.4.0부터 커버 사진을 서버에 올린다(iOS는 App Store 개인정보에 「사진 또는 비디오」를 더하기로 했다)
-- [ ] `docs/release-notes.md`에 1.4.0 출시 노트
+- [x] `docs/release-notes.md`에 1.4.0 출시 노트
 
 **확인만 — 코드로 봤을 때 할 일이 없거나 결정이 필요한 것**
 - 다른 탭에서 돌아오면 목록 새로 받기: 이미 된다(탭을 옮기면 화면이 새로 만들어져 `load()`가 돈다). iOS만 고쳤다
 - `pick_compose_opened` 중복: 없다(새 픽 설정이 같은 시트 안이라 `LaunchedEffect(Unit)`이 한 번만 돈다). iOS만 고쳤다
-- [ ] 네트워크 대기 시간: `ApiClient`에 타임아웃 설정이 없어 OkHttp 기본값(10초)으로 보인다. iOS는 커버 업로드 20초, 올리기 60초다. 사진 커버로 올리면 서버가 검수까지 하므로 10초를 넘을 수 있고, 그러면 서버엔 올라갔는데 앱은 실패로 보인다. 두 요청만 iOS에 맞출 것
+- [x] 네트워크 대기 시간: `ApiClient`에 타임아웃 설정이 없어 OkHttp 기본값(10초)으로 보인다. iOS는 커버 업로드 20초, 올리기 60초다. 사진 커버로 올리면 서버가 검수까지 하므로 10초를 넘을 수 있고, 그러면 서버엔 올라갔는데 앱은 실패로 보인다. 두 요청만 iOS에 맞출 것
   - 같은 픽이 둘 생기는 문제는 서버가 막는다(12-10 배포: 10분 안에 같은 내용이 다시 오면 새로 안 만들고 201). 실패로 알고 내용을 고쳐 다시 올리면 여전히 둘이 된다
 - 게스트의 Picks 탭: 정해졌다. iOS가 12-10에 안드로이드처럼 목록을 보여 주게 바꿨다. 안드로이드는 고칠 것이 없다
 - `track_dwell`을 둘로 나눠도 연관 구간의 「연달아 5번 넘김」 판정은 안 바뀐다. 안드로이드는 이 판정에 체류 시간을 안 쓴다(iOS만 고쳤다)

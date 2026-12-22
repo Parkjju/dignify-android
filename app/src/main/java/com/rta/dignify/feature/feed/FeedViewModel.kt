@@ -302,15 +302,17 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     /**
      * 세트를 지나 일반 피드로 넘어온 시점 = 완주. 다음 진입부터 이 세트를 안 앞세운다.
      * 매 트랙에서 돌지만 SharedPreferences 쓰기는 값이 같으면 사실상 공짜다.
+     *
+     * @return `track_viewed`를 실제로 찍었으면 그 트랙. 카드 체류(`track_card_dwell`)가 이때만 시작해 한 건씩 짝이 맞는다.
      */
-    fun onTrackViewed(index: Int) {
+    fun onTrackViewed(index: Int): Feed? {
         // 검색 중엔 목록이 통째로 검색 결과다 — 여기서 구간을 넘겼다고 세트를 완주한 게 아니다.
         // 빼면 검색만 하고도 이번 주 세트를 못 본 채 날린다.
         if (activeQuery.isEmpty() && !isPickMode) onSegmentProgress(index)
         // 스킵률의 분모. current가 **실제로 바뀌었을 때만** 찍는다 — 목록이 갱신돼 같은 자리가
         // 다시 정착해도 노출이 늘면 분모가 부풀어 스킵률이 실제보다 나빠 보인다.
-        val feed = feeds.getOrNull(index) ?: return
-        if (feed.trackId == lastViewedTrackId) return
+        val feed = feeds.getOrNull(index) ?: return null
+        if (feed.trackId == lastViewedTrackId) return null
         lastViewedTrackId = feed.trackId
         Analytics.capture(
             "track_viewed",
@@ -329,6 +331,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
                 "source" to source(feed.trackId),
             ),
         )
+        return feed
     }
 
     /**

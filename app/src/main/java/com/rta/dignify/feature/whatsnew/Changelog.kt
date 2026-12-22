@@ -29,6 +29,15 @@ object Changelog {
         // iOS 1.3.0 노트 3줄을 그대로 가져왔다(`WhatsNewView.swift`).
         // iOS 1.3.2 노트 4줄 + iOS 1.3.1 노트 3줄. 1.3.1 몫(추천 기준 곡 개편·트레이·흐리게)은
         // vc15가 이름 1.3.0 그대로 노트 없이 실어 냈다 — 여기서 처음 알린다.
+        // iOS 1.4.0과 같은 문구. 네 번째 줄(길게 누르기 메뉴)은 두 앱 문구를 정한 뒤 넣는다(TODO 「릴리즈」).
+        Release(
+            version = "1.4.0",
+            notes = listOf(
+                R.string.whatsnew_140_home,
+                R.string.whatsnew_140_detail,
+                R.string.whatsnew_140_compose,
+            ),
+        ),
         Release(
             version = "1.3.2",
             notes = listOf(

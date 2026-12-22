@@ -5,9 +5,12 @@ import io.ktor.client.call.body
 import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.HttpSend
+import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.plugins.defaultRequest
 import io.ktor.client.plugins.plugin
+import io.ktor.client.plugins.timeout
+import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.delete
 import io.ktor.client.request.forms.formData
 import io.ktor.client.request.forms.submitFormWithBinaryData
@@ -32,6 +35,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import com.rta.dignify.BuildConfig
+import java.io.IOException
 import java.util.Locale
 
 /**
@@ -62,17 +66,21 @@ private data class SeedTracksBody(val trackIds: List<Long>)
 @Serializable
 private data class NicknameBody(val nickname: String)
 
-/** description·coverPhotoId는 null이면 키째 빠진다(encodeDefaults 꺼짐). */
+/**
+ * 새 픽(`POST /picks`)과 픽 수정(`PUT /picks/{id}`)의 내용. 기본값인 칸은 키째 빠진다(encodeDefaults 꺼짐).
+ *
+ * 커버는 셋 중 하나만: [coverPhotoId](내 사진) · [coverTrackId]([trackIds]에 있는 곡의 앨범) · [keepCover](수정 때만,
+ * 걸려 있는 사진 그대로). 전부 비면 첫 곡의 앨범을 따라간다. 둘을 같이 보내면 서버가 400이다.
+ */
 @Serializable
-private data class PickCreateBody(
+data class PickDraft(
     val title: String?,
-    val trackIds: List<Long>,
+    val trackIds: List<Int>,
     val description: String? = null,
     val coverPhotoId: Long? = null,
+    val coverTrackId: Int? = null,
+    val keepCover: Boolean = false,
 )
-
-@Serializable
-private data class PickTitleBody(val title: String?)
 
 @Serializable
 private data class EmojiBody(val emoji: String)
@@ -103,6 +111,25 @@ private data class DeviceTokenBody(
     val platform: String,
     val timeZone: String,
 )
+
+/** 서버가 답한 실패(4xx·5xx). [code]는 서버 `ErrorCode` 이름. 연결 실패는 [java.io.IOException]으로 온다. */
+class ApiException(val status: Int, val code: String?, override val message: String?) : Exception(message)
+
+/** 연결 실패·시간 초과인가(Ktor의 시간 초과 예외도 전부 IOException이다). 서버가 답한 실패와 취소는 아니다. */
+val Throwable.isConnectionFailure: Boolean get() = this is IOException
+
+/** 이 클라이언트엔 `expectSuccess`가 없어 4xx·5xx도 그냥 돌아온다. 실패를 알아야 하는 호출은 이걸 거친다. */
+private suspend fun HttpResponse.orThrow(): HttpResponse {
+    if (status.isSuccess()) return this
+    val error = runCatching { body<Api.ErrorBody>() }.getOrNull()
+    throw ApiException(status.value, error?.code, error?.message)
+}
+
+/** OkHttp 기본(10초)보다 오래 걸릴 수 있는 요청용. 값은 iOS와 같다. */
+private fun HttpRequestBuilder.waitUpTo(seconds: Long) = timeout {
+    requestTimeoutMillis = seconds * 1_000
+    socketTimeoutMillis = seconds * 1_000
+}
 
 /**
  * 백엔드 호출 전부. iOS는 `Endpoint` 값 타입 + `APIClient` 액터로 나눠져 있지만,
@@ -326,7 +353,7 @@ class ApiClient(
         client.get("$baseUrl/picks") {
             cursor?.let { parameter("cursor", it) }
             if (mine) parameter("mine", true)
-        }.body()
+        }.orThrow().body()
 
     /**
      * 픽 상세. **피드와 같은 `FeedResponse`가 온다** — 그래서 픽 재생은 새 플레이어를 만들지 않고
@@ -336,37 +363,44 @@ class ApiClient(
         client.get("$baseUrl/picks/$pickId").body()
 
     /**
-     * @param trackIds 1~30개. 서버가 개수를 검증한다.
-     * 실패 분기는 바디의 `code`로 가른다: 422 `PICK_COVER_BLOCKED` = 검수 차단, 나머지는 일반 실패.
+     * 실패는 [ApiException]: 422 `PICK_COVER_BLOCKED` = 커버 검수 차단, 400 `PICK_TITLE_BLOCKED` = 제목·소개 금칙어.
+     * 사진 커버면 서버가 검수까지 하고 답해서 오래 걸린다.
      */
-    suspend fun createPick(
-        title: String?,
-        trackIds: List<Int>,
-        description: String? = null,
-        coverPhotoId: Long? = null,
-    ): HttpResponse =
+    suspend fun createPick(draft: PickDraft) {
         client.post("$baseUrl/picks") {
+            waitUpTo(60)
             contentType(ContentType.Application.Json)
-            setBody(PickCreateBody(title, trackIds.map { it.toLong() }, description, coverPhotoId))
-        }
+            setBody(draft)
+        }.orThrow()
+    }
+
+    /** 통째로 바꾸는 요청이다 — 빠진 키는 지워진다. 곡은 순서만 바꿀 수 있다(더하거나 빼면 400). */
+    suspend fun updatePick(pickId: Long, draft: PickDraft) {
+        client.put("$baseUrl/picks/$pickId") {
+            waitUpTo(60)
+            contentType(ContentType.Application.Json)
+            setBody(draft)
+        }.orThrow()
+    }
 
     // Picks 1.4.0 (서버 `PickController`). GET은 전부 게스트 허용.
+    // orThrow를 빼면 안 된다 — 목록 DTO는 전 필드에 기본값이 있어 에러 바디가 「빈 목록」으로 풀린다.
 
-    suspend fun pickHome(): Api.PickHome = client.get("$baseUrl/picks/home").body()
+    suspend fun pickHome(): Api.PickHome = client.get("$baseUrl/picks/home").orThrow().body()
 
     suspend fun pickMatch(cursor: String?): Api.PickCardPage =
-        client.get("$baseUrl/picks/match") { cursor?.let { parameter("cursor", it) } }.body()
+        client.get("$baseUrl/picks/match") { cursor?.let { parameter("cursor", it) } }.orThrow().body()
 
     suspend fun pickLatest(cursor: String?): Api.PickCardPage =
-        client.get("$baseUrl/picks/latest") { cursor?.let { parameter("cursor", it) } }.body()
+        client.get("$baseUrl/picks/latest") { cursor?.let { parameter("cursor", it) } }.orThrow().body()
 
-    /** 재생 수를 안 센다. 유저 픽 재생은 [pickDetail]이 센다. */
+    /** 재생 수를 안 센다. 유저 픽 재생은 [pickDetail]이 센다. 지워진 픽이면 404 `PICK_DOES_NOT_EXIST`. */
     suspend fun pickBoardDetail(kind: String, id: Long): Api.PickBoardDetail =
-        client.get("$baseUrl/picks/$kind/$id").body()
+        client.get("$baseUrl/picks/$kind/$id").orThrow().body()
 
     /** 유저 = 같은 유저 다른 픽, 에디터 = 다른 세트, 주간 = 내 지난 주간 추천. */
     suspend fun pickOthers(kind: String, id: Long, cursor: String?): Api.PickCardPage =
-        client.get("$baseUrl/picks/$kind/$id/others") { cursor?.let { parameter("cursor", it) } }.body()
+        client.get("$baseUrl/picks/$kind/$id/others") { cursor?.let { parameter("cursor", it) } }.orThrow().body()
 
     /** 정사각 1080px JPEG. 검수는 여기서 안 하고 픽을 올릴 때 한다. */
     suspend fun uploadCoverPhoto(jpeg: ByteArray): Api.CoverPhoto {
@@ -378,9 +412,8 @@ class ApiClient(
                     append(HttpHeaders.ContentDisposition, "filename=\"cover.jpg\"")
                 })
             },
-        )
-        check(response.status.isSuccess()) { "cover upload failed: ${response.status}" }
-        return response.body()
+        ) { waitUpTo(20) }
+        return response.orThrow().body()
     }
 
     suspend fun coverPhotos(): List<Api.CoverPhoto> = client.get("$baseUrl/picks/cover-photos").body()
@@ -397,18 +430,14 @@ class ApiClient(
     suspend fun deleteReaction(pickId: Long): HttpResponse =
         client.delete("$baseUrl/picks/$pickId/reaction")
 
-    suspend fun updatePickTitle(pickId: Long, title: String?): HttpResponse =
-        client.put("$baseUrl/picks/$pickId/title") {
-            contentType(ContentType.Application.Json)
-            setBody(PickTitleBody(title))
-        }
-
     /** @param reason NICKNAME / CONTENT / OTHER */
-    suspend fun reportPick(pickId: Long, reason: String, detail: String?): HttpResponse =
+    suspend fun reportPick(pickId: Long, reason: String, detail: String?) {
         client.post("$baseUrl/reports") {
+            waitUpTo(20)
             contentType(ContentType.Application.Json)
             setBody(ReportBody(pickId, reason, detail))
-        }
+        }.orThrow()
+    }
 
     // MARK: Artist requests
 
@@ -474,6 +503,8 @@ class ApiClient(
 
         private fun buildClient(engine: HttpClientEngine?): HttpClient {
             val config: io.ktor.client.HttpClientConfig<*>.() -> Unit = {
+                // 기본값은 안 준다(OkHttp 기본 10초 그대로). [waitUpTo]를 부른 요청만 늘어난다.
+                install(HttpTimeout)
                 install(ContentNegotiation) {
                     // 서버가 필드를 추가해도 앱이 안 깨져야 한다 — iOS가 optional로 푸는 문제와 같다.
                     json(Json { ignoreUnknownKeys = true })

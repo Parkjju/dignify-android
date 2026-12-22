@@ -13,6 +13,31 @@
 
 ---
 
+## 1.4.0 (versionCode 18)
+
+기준: `versionCode 17` (1.3.2). 앞 세 줄은 앱 안 노트(`whatsnew_140_*`)와 같은 내용이고, 네 번째 줄은 스토어에만 쓴다
+(앱 안 네 번째 줄은 iOS와 문구를 정하는 중 — `TODO.md` 「릴리즈」).
+
+### KO
+
+```
+• Picks 화면이 새로워졌어요. 위에는 내 취향과 겹치는 픽, 아래에는 새로 올라온 픽이 보여요.
+• 픽을 누르면 곡 목록부터 보여 드려요. 전체 재생도, 원하는 곡부터 듣기도 할 수 있어요.
+• 픽을 만들 때 한 줄 소개를 쓰고, 곡 순서를 바꾸고, 내 사진을 커버로 쓸 수 있어요.
+• 올린 픽도 수정할 수 있어요. 제목, 소개, 커버, 곡 순서를 바꿔 보세요.
+```
+
+### EN (보류 — 등록정보가 KO만이라 지금은 안 올린다)
+
+```
+• Picks has a new look: picks that match your taste up top, the newest ones below.
+• Tap a pick to see its tracks first, then play it all or start from any track.
+• When you make a pick, add a one-line intro, reorder tracks, and use your own photo as the cover.
+• You can edit a pick after posting: title, intro, cover, and track order.
+```
+
+---
+
 ## 1.3.0 (versionCode 14)
 
 기준: `versionCode 13` (1.2.1, 마지막으로 Play에 올라간 빌드). feed_coachmark 1.0~1.2까지만 들어간다 —

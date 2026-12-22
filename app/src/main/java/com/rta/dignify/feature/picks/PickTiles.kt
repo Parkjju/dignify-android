@@ -1,5 +1,17 @@
 package com.rta.dignify.feature.picks
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.EaseOut
+import androidx.compose.animation.core.tween
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import com.rta.dignify.core.auth.AuthState
+import com.rta.dignify.core.auth.Session
+import kotlinx.coroutines.launch
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -139,13 +151,21 @@ private fun Modifier.pickPress(onClick: () -> Unit, onLongClick: (() -> Unit)?):
     combinedClickable(onClick = onClick, onLongClick = onLongClick)
 
 @Composable
-private fun Cover(url: String?, modifier: Modifier, size: Int = 600) {
-    Box(modifier.background(DSColor.pickElevated)) {
+private fun Cover(url: String?, modifier: Modifier, size: Int = 600) =
+    CoverArt(url?.itunesArtworkUrl(size), DSColor.pickElevated, modifier)
+
+/** 픽 커버. 주소가 없거나 못 받으면 음표를 얹는다 — 받는 중엔 빈 칸이다(iOS `RemoteImage.missingIcon`). */
+@Composable
+fun CoverArt(url: String?, background: Color, modifier: Modifier, contentDescription: String? = null) {
+    var missing by remember(url) { mutableStateOf(url == null) }
+    Box(modifier.background(background), contentAlignment = Alignment.Center) {
+        if (missing) Icon(Icons.Filled.MusicNote, null, tint = DSColor.textTertiary, modifier = Modifier.size(20.dp))
         AsyncImage(
-            model = url?.itunesArtworkUrl(size),
-            contentDescription = null,
+            model = url,
+            contentDescription = contentDescription,
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize(),
+            onError = { missing = true },
         )
     }
 }
@@ -180,22 +200,43 @@ fun PickNavBar(title: String?, onBack: () -> Unit, modifier: Modifier = Modifier
     }
 }
 
+/** 켤 때 튀는 시간. 피드 좋아요 버튼과 같다. */
+private const val FIRE_POP_MS = 300
+
 /**
  * 🔥 원. 곡 하트와 같은 감각 — 토글, 누르는 동안 0.9, 켜지면 `brand` 채움.
- * [onClick]이 null이면 표시만(내 픽).
+ * 켤 때만 1.35배로 튀고 같은 순간 진동한다. 게스트는 안 켜지므로 아무것도 안 한다.
+ * [onClick]이 null이면 표시만(내 픽, 50%).
  */
 @Composable
 fun PickFireButton(on: Boolean, size: Dp, onClick: (() -> Unit)?, shape: androidx.compose.ui.graphics.Shape = CircleShape) {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed) 0.9f else 1f, label = "fireScale")
+    val scope = rememberCoroutineScope()
+    val haptic = LocalHapticFeedback.current
+    val pop = remember { Animatable(1f) }
+    val click = {
+        if (!on && Session.state != AuthState.GUEST) {
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            scope.launch {
+                pop.animateTo(1.35f, tween(FIRE_POP_MS / 2, easing = EaseOut))
+                pop.animateTo(1f, tween(FIRE_POP_MS / 2, easing = EaseOut))
+            }
+        }
+        onClick?.invoke()
+    }
     Box(
         Modifier
             .size(size)
-            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .graphicsLayer {
+                scaleX = scale * pop.value
+                scaleY = scale * pop.value
+                alpha = if (onClick == null) 0.5f else 1f
+            }
             .clip(shape)
             .background(if (on) DSColor.brand else DSColor.fillOnDarkSubtle)
-            .let { if (onClick != null) it.clickable(interactionSource = source, indication = null, onClick = onClick) else it },
+            .let { if (onClick != null) it.clickable(interactionSource = source, indication = null) { click() } else it },
         contentAlignment = Alignment.Center,
     ) { Text(PickReaction.PRIMARY, fontSize = (size.value * 0.45f).sp) }
 }
@@ -250,12 +291,7 @@ fun PickWideTile(card: Api.PickCard, onOpen: () -> Unit, onMenu: (() -> Unit)?) 
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize().blur(28.dp),
             )
-            AsyncImage(
-                model = card.coverUrl?.itunesArtworkUrl(800),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
+            CoverArt(card.coverUrl?.itunesArtworkUrl(800), Color.Transparent, Modifier.fillMaxSize())
         }
         Text(
             card.displayTitle(),

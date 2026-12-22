@@ -244,7 +244,7 @@ fun FeedScreen(
     // 한 번 더 눌러야 하고, 그 사이 스낵바가 사라지면 아무 일도 안 일어난 게 된다.
     val hype: (Int) -> Unit = { trackId ->
         val turningOn = vm.feeds.any { it.trackId == trackId && !it.isHyped }
-        if (Session.requireAccount() && vm.toggleHype(trackId) && turningOn) {
+        if (Session.requireAccount("like") && vm.toggleHype(trackId) && turningOn) {
             burst = trackId to burstSeq++
             noteHype(trackId)
         }
@@ -265,6 +265,18 @@ fun FeedScreen(
                     "seconds" to round(seconds * 10) / 10,
                     "background" to hadBackground,
                     "source" to vm.source(trackId),
+                ),
+            )
+        }
+        // track_viewed와 한 건씩 짝이 맞는다 — 소리가 나기 전에 넘긴 곡도 온다. track_dwell과 바꿔 쓰면 안 된다.
+        audio.onCardDwell = { card ->
+            Analytics.capture(
+                "track_card_dwell",
+                mapOf(
+                    "track_id" to card.trackId,
+                    "seconds" to round(card.seconds * 10) / 10,
+                    "source" to card.source,
+                    "background" to card.background,
                 ),
             )
         }
@@ -294,7 +306,7 @@ fun FeedScreen(
             if (next in vm.feeds.indices) {
                 vm.lastPage = next
                 audio.updateWindow(vm.feeds, next)
-                vm.onTrackViewed(next)
+                vm.onTrackViewed(next)?.let { audio.beginCard(it.trackId, vm.source(it.trackId)) }
                 vm.loadMoreIfNeeded(next)
                 scope.launch { pagerState.scrollToPage(next) }
             }
@@ -332,7 +344,7 @@ fun FeedScreen(
         }
         vm.lastPage = page      // 탭을 옮겼다 돌아왔을 때 복귀할 자리.
         audio.updateWindow(vm.feeds, page)
-        vm.onTrackViewed(page)
+        vm.onTrackViewed(page)?.let { audio.beginCard(it.trackId, vm.source(it.trackId)) }
         vm.loadMoreIfNeeded(page)
     }
 
@@ -524,7 +536,7 @@ fun FeedScreen(
                             vm.hypeAsGuest(trackId)
                         } else {
                             // 그 밖의 게스트는 로그인 화면부터. 버스트를 먼저 터뜨리면 "됐다"는 착각을 준다.
-                            Session.requireAccount() && vm.hypeOn(trackId)
+                            Session.requireAccount("like") && vm.hypeOn(trackId)
                         }
                         if (hyped) {
                             burst = trackId to burstSeq++
@@ -542,7 +554,7 @@ fun FeedScreen(
                     },
                     onDetail = {
                         // 상세는 인증 엔드포인트라 게스트가 열면 401만 본다.
-                        if (Session.requireAccount()) detailTrackId = vm.feeds[page].trackId
+                        if (Session.requireAccount("track_detail")) detailTrackId = vm.feeds[page].trackId
                     },
                 )
             }
@@ -587,7 +599,7 @@ fun FeedScreen(
             text = searchText,
             activeQuery = vm.activeQuery,
             onTextChange = { searchText = it },
-            onOpen = { isSearching = true; searchText = vm.activeQuery; audio.pauseCurrent() },
+            onOpen = { isSearching = true; searchText = vm.activeQuery; audio.pauseCurrent(); audio.endCard() },
             onSubmit = {
                 isSearching = false
                 // 목록이 통째로 검색 결과로 갈리므로 첫 장부터. 인덱스를 그대로 두면
@@ -1499,7 +1511,7 @@ private fun EmptyState(
             // 인라인으로 바로 보내지 않고 **시트를 띄운다** — 요청 히스토리에서 여는 것과
             // 같은 화면이라, 무엇을 보내는지 확인하고 이름을 고칠 수 있다.
             var showRequest by remember(query) { mutableStateOf(false) }
-            TextButton(onClick = { showRequest = true }) {
+            TextButton(onClick = { if (Session.requireAccount("artist_request")) showRequest = true }) {
                 Text(stringResource(R.string.artist_request_cta, query), color = DSColor.brand)
             }
             TextButton(onBack) {

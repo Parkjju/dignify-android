@@ -12,7 +12,7 @@ import androidx.lifecycle.ProcessLifecycleOwner
  *
  * - `app_opened_push` — 알림 탭(`type` 동봉)
  * - `app_opened_now_playing` — 미디어 알림 탭(iOS Live Activity 자리)
- * - `app_opened_link` — 링크(ACTION_VIEW) 실행. 매니페스트에 링크 intent-filter가 생기기 전엔 0
+ * - `app_opened_link` — 픽 공유 링크(ACTION_VIEW) 실행
  * - `app_opened_direct` — 위 신호가 없는 실행. 아이콘 탭·앱 전환기 복귀를 iOS와 맞춰 한데 센다.
  *
  * 앞으로 나온 신호(프로세스 onStart)와 경로 신호(인텐트)는 도착 순서가 보장되지 않는다 —

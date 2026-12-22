@@ -5,7 +5,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -134,11 +133,11 @@ fun MyPicksSection(onSeeAll: (List<Api.Pick>, String?) -> Unit) {
 /**
  * 내가 만든 픽 전체. iOS `MyPicksView` 이식.
  *
- * **할 수 있는 건 조회·제목 수정·삭제다.** 곡 구성 수정은 삭제 후 재게시다 — 반응이 붙은
- * 픽의 곡이 사후에 바뀌면 그 반응이 무엇에 대한 것이었는지가 무너진다. 제목 수정은 픽 탭과
- * 이 화면 둘 다에서 되지만 낙관적 갱신과 롤백은 `PickTitle.rename` 한 벌이다.
+ * **할 수 있는 건 조회·수정([PickEditSheet])·삭제다.** 곡을 더하거나 빼는 건 삭제 후 재게시다 — 반응이 붙은
+ * 픽의 곡이 사후에 바뀌면 그 반응이 무엇에 대한 것이었는지가 무너진다.
  *
- * 첫 페이지는 요약 행이 이미 받아뒀으므로 여기서 다시 안 부른다(이어받기만).
+ * 첫 페이지는 요약 행이 이미 받아뒀으므로 여기서 다시 안 부른다. 예외는 둘: 픽을 수정했을 때와,
+ * 픽 탭에 갔다 와서 받아 둔 목록이 사라졌을 때.
  */
 @Composable
 fun MyPicksScreen(
@@ -153,7 +152,16 @@ fun MyPicksScreen(
     var isPaging by remember { mutableStateOf(false) }
     var deleteTarget by remember { mutableStateOf<Api.Pick?>(null) }
     var menuTarget by remember { mutableStateOf<Api.Pick?>(null) }
-    var renameTarget by remember { mutableStateOf<Api.Pick?>(null) }
+    var editTarget by remember { mutableStateOf<Api.Pick?>(null) }
+
+    val shownTick = remember { PickEdits.editTick }
+    LaunchedEffect(PickEdits.editTick) {
+        if (PickMock.active || (PickEdits.editTick == shownTick && picks.isNotEmpty())) return@LaunchedEffect
+        runCatching { Session.api.picks(mine = true) }.onSuccess {
+            picks = it.items
+            cursor = it.nextCursor?.takeIf { _ -> it.hasMore == true }
+        }
+    }
 
     PickCardList(
         title = stringResource(R.string.your_picks),
@@ -164,15 +172,12 @@ fun MyPicksScreen(
         onOpen = { pick ->
             // 픽 탭과 달리 position은 안 붙인다 — 내 픽 목록은 남의 픽을 고른 게 아니라
             // 내가 만든 걸 다시 여는 자리라 순위에 뜻이 없다(iOS와 동일).
-            Analytics.capture(
-                "pick_detail_viewed",
-                mapOf("pick_id" to pick.pickId, "is_official" to (pick.isOfficial == true), "source" to "profile"),
-            )
+            capturePickDetailViewed(PICK_KIND_USER, pick.pickId, source = "profile")
             onOpen(pick)
         },
         // 내 픽에 내가 반응하는 자리가 아니다. 숫자는 보여주되 버튼은 아니다.
         onReact = null,
-        // 픽 탭과 같은 시트다. 내 픽이므로 신고·차단은 안 뜨고 이름 바꾸기·삭제만 남는다.
+        // 픽 탭과 같은 시트다. 내 픽이므로 신고·차단은 안 뜨고 수정·삭제만 남는다.
         onMenu = { menuTarget = it },
         onReachEnd = {
             val c = cursor
@@ -193,21 +198,11 @@ fun MyPicksScreen(
             isMine = true,
             onDismiss = { menuTarget = null },
             onDelete = { menuTarget = null; deleteTarget = pick },
-            onRename = { menuTarget = null; renameTarget = pick },
+            onEdit = { menuTarget = null; editTarget = pick },
         )
     }
 
-    renameTarget?.let { pick ->
-        PickRenameDialog(
-            current = pick.title,
-            placeholder = PickTitle.fallback(LocalContext.current, pick),
-            onDismiss = { renameTarget = null },
-            onSubmit = { title ->
-                renameTarget = null
-                scope.launch { PickTitle.rename(pick, title, picks) { picks = it } }
-            },
-        )
-    }
+    editTarget?.let { pick -> PickEditSheet(pick.pickId) { editTarget = null } }
 
     // 액션시트가 아니라 알럿이다 — 되돌릴 수 없는 동작은 화면 가운데서 한 번 막아야
     // 손가락이 지나가는 자리에서 끝나지 않는다.

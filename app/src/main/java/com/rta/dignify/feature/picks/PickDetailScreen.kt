@@ -1,13 +1,16 @@
 package com.rta.dignify.feature.picks
 
+import androidx.compose.foundation.MarqueeSpacing
+import androidx.compose.foundation.basicMarquee
+import com.rta.dignify.core.network.ApiException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -21,7 +24,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
@@ -47,7 +49,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
@@ -75,7 +76,6 @@ import com.rta.dignify.core.designsystem.rememberReduceMotion
 import com.rta.dignify.core.network.Api
 import com.rta.dignify.core.network.itunesArtworkUrl
 import com.rta.dignify.feature.feed.TrackDetailSheet
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -90,6 +90,9 @@ import kotlinx.coroutines.launch
 fun PickDetailScreen(
     kind: String,
     id: Long,
+    /** PostHog: 어디서 들어왔나 · 몇 번째 카드였나. */
+    source: String,
+    position: Int?,
     onBack: () -> Unit,
     onPlay: (card: Api.PickCard, tracks: List<Api.FeedItem>, startIndex: Int) -> Unit,
     onOpenPick: (card: Api.PickCard, source: String, position: Int) -> Unit,
@@ -99,19 +102,37 @@ fun PickDetailScreen(
     var detail by remember(kind, id) { mutableStateOf<Api.PickBoardDetail?>(null) }
     var others by remember(kind, id) { mutableStateOf<List<Api.PickCard>>(emptyList()) }
     var loadFailed by remember(kind, id) { mutableStateOf(false) }
+    // 지워진 픽(공유 링크·옛 목록). 다시 시도해도 안 나오니 안내만 한다.
+    var gone by remember(kind, id) { mutableStateOf(false) }
     var reloadTick by remember { mutableIntStateOf(0) }
     var detailTrackId by remember { mutableStateOf<Int?>(null) }
     var sharing by remember { mutableStateOf(false) }
 
     BackHandler(onBack = onBack)
 
-    LaunchedEffect(kind, id, reloadTick) {
+    // 상세와 다른 픽을 다 받은 뒤 한 번에 그린다 — 따로 그리면 아래 영역이 나중에 끼어든다.
+    // 픽 수정이 저장되면 다시 받는다(그동안 옛 내용이 그대로 보인다).
+    LaunchedEffect(kind, id, reloadTick, PickEdits.editTick) {
         loadFailed = false
-        runCatching { Session.api.pickBoardDetail(kind, id) }
-            .onSuccess { detail = it }
-            .onFailure { loadFailed = true }
-        // 다른 픽은 없어도 화면이 선다 — 실패는 줄째 숨긴다.
-        runCatching { Session.api.pickOthers(kind, id, null).items }.onSuccess { others = it }
+        coroutineScope {
+            // 다른 픽은 없어도 화면이 선다 — 실패는 줄째 숨긴다.
+            val othersRequest = async { runCatching { Session.api.pickOthers(kind, id, null).items }.getOrNull() }
+            try {
+                val loaded = Session.api.pickBoardDetail(kind, id)
+                others = othersRequest.await() ?: others
+                detail = loaded
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                othersRequest.cancel()
+                if (e is ApiException && e.code == "PICK_DOES_NOT_EXIST") {
+                    if (!gone) Analytics.capture("pick_unavailable", mapOf("pick_id" to id, "kind" to kind, "source" to source))
+                    gone = true
+                } else {
+                    loadFailed = true
+                }
+            }
+        }
     }
 
     val loaded = detail
@@ -127,6 +148,8 @@ fun PickDetailScreen(
                     put("kind", card.kind)
                     put("mode", mode)             // all | track
                     put("track_index", index)
+                    put("source", source)
+                    position?.let { put("position", it) }
                     card.reason?.let { put("reason", it) }
                 },
             )
@@ -142,7 +165,8 @@ fun PickDetailScreen(
             Column(Modifier.fillMaxSize()) {
                 PickNavBar(null, onBack)
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    if (loadFailed) TextButton(onClick = { reloadTick++ }) {
+                    if (gone) Text(stringResource(R.string.pick_gone), style = DSTypography.body, color = DSColor.textOnDarkSecondary)
+                    else if (loadFailed) TextButton(onClick = { reloadTick++ }) {
                         Text(stringResource(R.string.feed_retry), color = DSColor.pickAccent)
                     } else CircularProgressIndicator(color = DSColor.pickAccent)
                 }
@@ -203,11 +227,11 @@ fun PickDetailScreen(
             itemsIndexed(tracks.orEmpty(), key = { _, it -> it.trackId }) { index, track ->
                 TrackRow(
                     track = track,
-                    // ponytail: 보이는 행 기준이 아니라 순번 기준 엇갈림(10행 주기). 긴 목록 아래쪽이 늦게 시작하지 않게.
-                    delayMs = (index % 10) * 600L,
+                    // ponytail: 보이는 행 기준이 아니라 순번 기준 엇갈림(6행 주기, iOS와 같음). 긴 목록 아래쪽이 늦게 시작하지 않게.
+                    delayMs = (index % 6) * 600,
                     reduceMotion = reduceMotion,
                     onClick = { play(index, "track") },
-                    onMore = { if (Session.requireAccount()) detailTrackId = track.trackId },
+                    onMore = { if (Session.requireAccount("track_detail")) detailTrackId = track.trackId },
                 )
             }
             val visibleOthers = PickEdits.visible(others)
@@ -244,6 +268,7 @@ fun PickDetailScreen(
         PickShare(
             card.toSharePick(card.displayTitle(), stringResource(R.string.pick_author_official)),
             tracks?.map { it.trackName to it.artistName },
+            link = PickLink.url(card.kind, card.id),
         ) { sharing = false }
     }
 }
@@ -270,14 +295,7 @@ private fun Hero(card: Api.PickCard, genres: List<String>, onBack: () -> Unit) {
         }
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
             PickNavBar(null, onBack, Modifier.fillMaxWidth())
-            Box(
-                Modifier
-                    .size(180.dp)
-                    .clip(RoundedCornerShape(DSRadius.medium))
-                    .background(DSColor.pickElevated),
-            ) {
-                AsyncImage(model = cover, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-            }
+            CoverArt(cover, DSColor.pickElevated, Modifier.size(180.dp).clip(RoundedCornerShape(DSRadius.medium)))
             Text(
                 card.displayTitle(),
                 style = DSTypography.title1,
@@ -315,14 +333,14 @@ private fun Hero(card: Api.PickCard, genres: List<String>, onBack: () -> Unit) {
                     }
                 }
             }
-            card.description?.takeIf { it.isNotBlank() }?.let { Description(it) }
+            card.description?.takeIf { it.isNotBlank() }?.let { Description(card.id, it) }
         }
     }
 }
 
 /** 한 줄 소개 3줄 + 「더보기」. **3줄을 넘을 때만** 붙고, 누르면 높이가 펼쳐진다. */
 @Composable
-private fun Description(text: String) {
+private fun Description(pickId: Long, text: String) {
     var expanded by remember(text) { mutableStateOf(false) }
     var overflows by remember(text) { mutableStateOf(false) }
     Column(
@@ -347,7 +365,7 @@ private fun Description(text: String) {
                     .padding(top = 4.dp)
                     .clip(RoundedCornerShape(8.dp))
                     .clickable {
-                        Analytics.capture("pick_description_expanded")
+                        Analytics.capture("pick_description_expanded", mapOf("pick_id" to pickId))
                         expanded = true
                     }
                     .padding(4.dp),
@@ -372,7 +390,7 @@ private fun SquareButton(background: Color, onClick: (() -> Unit)?, content: @Co
 @Composable
 private fun TrackRow(
     track: Api.FeedItem,
-    delayMs: Long,
+    delayMs: Int,
     reduceMotion: Boolean,
     onClick: () -> Unit,
     onMore: () -> Unit,
@@ -406,40 +424,24 @@ private fun TrackRow(
 }
 
 /**
- * 칸을 넘는 줄만 흐른다: 1.5초 멈춤 → 끝까지(약 30dp/s) → 1.5초 멈춤 → 처음으로. 오른쪽 끝 12dp 흐림.
- * 동작 줄이기(애니메이션 끄기)면 말줄임. `basicMarquee`는 이어 붙여 도는 방식이라 시안과 달라 직접 돌린다.
+ * 칸을 넘는 줄만 한 방향으로 흐른다: 1.5초 멈춤 → 같은 글자가 40dp 뒤에서 따라오며 한 바퀴(30dp/s). 오른쪽 끝 12dp 흐림.
+ * `basicMarquee`는 애니메이션을 끈 기기에서도 흘러서, 그때는 말줄임으로 그린다.
  */
 @Composable
-private fun Marquee(text: String, style: TextStyle, startDelayMs: Long, reduceMotion: Boolean) {
+private fun Marquee(text: String, style: TextStyle, startDelayMs: Int, reduceMotion: Boolean) {
     if (reduceMotion) {
         Text(text, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
         return
     }
-    val density = LocalDensity.current
-    var boxWidth by remember(text) { mutableIntStateOf(0) }
-    var textWidth by remember(text) { mutableIntStateOf(0) }
-    val overflow = (textWidth - boxWidth).coerceAtLeast(0)
-    val offset = remember(text) { Animatable(0f) }
-    LaunchedEffect(text, overflow) {
-        offset.snapTo(0f)
-        if (overflow == 0) return@LaunchedEffect
-        val durationMs = (with(density) { overflow.toDp().value } / 30f * 1000).toInt()
-        delay(startDelayMs)
-        while (true) {
-            delay(1_500)
-            offset.animateTo(-overflow.toFloat(), tween(durationMs, easing = LinearEasing))
-            delay(1_500)
-            offset.snapTo(0f)
-        }
-    }
-    val fade = with(density) { 12.dp.toPx() }
+    var boxWidth by remember { mutableIntStateOf(0) }
+    var textWidth by remember { mutableIntStateOf(0) }
+    val fade = with(LocalDensity.current) { 12.dp.toPx() }
     Box(
         Modifier
             .fillMaxWidth()
-            .clipToBounds()
             .onSizeChanged { boxWidth = it.width }
             .let {
-                if (overflow == 0) it else it
+                if (textWidth <= boxWidth) it else it
                     .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
                     .drawWithContent {
                         drawContent()
@@ -459,10 +461,14 @@ private fun Marquee(text: String, style: TextStyle, startDelayMs: Long, reduceMo
             style = style,
             maxLines = 1,
             softWrap = false,
-            modifier = Modifier
-                .wrapContentWidth(Alignment.Start, unbounded = true)
-                .onSizeChanged { textWidth = it.width }
-                .graphicsLayer { translationX = offset.value },
+            onTextLayout = { textWidth = it.size.width },
+            modifier = Modifier.basicMarquee(
+                iterations = Int.MAX_VALUE,
+                repeatDelayMillis = 1_500,
+                initialDelayMillis = 1_500 + startDelayMs,
+                spacing = MarqueeSpacing(40.dp),
+                velocity = 30.dp,
+            ),
         )
     }
 }

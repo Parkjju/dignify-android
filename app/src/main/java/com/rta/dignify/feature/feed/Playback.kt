@@ -73,6 +73,8 @@ class DwellTracker {
     private var loops = 0.0
     private var position = 0.0
     private var background = false
+    /** 이미 내보낸 몫. 재생 위치는 이어지므로 이만큼을 빼야 같은 시간이 두 번 안 들어간다. */
+    private var reported = 0.0
 
     fun advance(seconds: Double) {
         if (seconds < position) loops += position
@@ -80,24 +82,55 @@ class DwellTracker {
     }
 
     /**
-     * 이 트랙을 듣는 동안 앱이 백그라운드로 나갔다.
+     * 이 트랙을 듣는 동안 앱이 백그라운드로 나갔다. **그때까지의 몫을 돌려준다** — 지금 안 보내면
+     * 나간 뒤 앱이 종료될 때 마지막 곡이 빠진다. 이어진 재생분은 다음 [flush]가 백그라운드 몫으로 낸다.
      *
-     * ⚠️ **발사 시점에 읽으면 안 되기 때문에 여기서 표시한다.** 주머니에 넣고 10분 듣다가
+     * ⚠️ **표시를 발사 시점에 읽으면 안 되기 때문에 여기서 한다.** 주머니에 넣고 10분 듣다가
      * 돌아와서 스와이프하면 `track_dwell`은 포그라운드에서 나간다. 그때 플래그를 읽으면
      * 600초짜리 주머니 체류가 포그라운드 체류로 기록되고, 중앙값 2.0초짜리 분포가
      * 표본 하나에 망가진다 — `LISTEN_THRESHOLD_SEC`를 어디로 옮길지가 이 분포로 정해진다.
      */
-    fun markBackground() {
+    fun markBackground(): Dwell {
+        val part = Dwell(loops + position - reported, background)
+        reported = loops + position
         background = true
+        return part
     }
 
-    /** 누적값을 돌려주고 리셋한다. 트랙 전환·정지에서만 호출. */
+    /** 아직 안 내보낸 누적값을 돌려주고 리셋한다. 트랙 전환·정지에서만 호출. */
     fun flush(): Dwell {
-        val result = Dwell(loops + position, background)
+        val result = Dwell(loops + position - reported, background)
         loops = 0.0
         position = 0.0
+        reported = 0.0
         background = false
         return result
+    }
+}
+
+/** 카드 하나가 떠 있던 시간. [source]·[background]는 **카드가 뜬 순간** 값이라 `track_viewed`와 짝이 맞는다. */
+data class CardDwell(val trackId: Int, val seconds: Double, val source: String, val background: Boolean)
+
+/**
+ * 카드가 떠 있던 시간(`track_card_dwell`). [DwellTracker]는 소리가 난 시간이라 소리 전에 넘긴 곡이 빠지는데,
+ * 이건 재생과 무관하게 [begin] 한 번에 꼭 한 번 [onEnd]가 불린다. 일시정지해도 시간은 간다.
+ */
+class CardDwellTracker(private val nowMs: () -> Long, private val onEnd: (CardDwell) -> Unit) {
+    private class Card(val trackId: Int, val source: String, val background: Boolean, val shownAt: Long)
+
+    private var card: Card? = null
+
+    /** `track_viewed`를 실제로 찍은 순간에만 부른다. 앞 카드가 떠 있었으면 그 카드가 끝난다. */
+    fun begin(trackId: Int, source: String, background: Boolean) {
+        end()
+        card = Card(trackId, source, background, nowMs())
+    }
+
+    /** 카드를 떠났다. 이미 보냈으면 아무 일도 없다 — 같은 카드로 돌아와도 `track_viewed`가 다시 안 찍힌다. */
+    fun end() {
+        val ended = card ?: return
+        card = null
+        onEnd(CardDwell(ended.trackId, (nowMs() - ended.shownAt) / 1000.0, ended.source, ended.background))
     }
 }
 
