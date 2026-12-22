@@ -23,7 +23,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -103,9 +102,10 @@ fun PickAllScreen(
                 is PickSection.Others -> Session.api.pickOthers(section.kind, section.id, cursor)
             }
         }.onSuccess { page ->
-            cards = cards + page.items
+            // 같은 카드가 또 오면 거른다 — 키가 겹치면 리스트가 죽는다.
+            cards = (cards + page.items).distinctBy { it.listKey }
             cursor = page.nextCursor
-            reachedEnd = page.nextCursor == null
+            reachedEnd = page.nextCursor == null || page.items.isEmpty()
             pages++
             // 스크롤 깊이 = 받은 페이지 수. 첫 페이지는 진입과 같으므로 2부터가 뜻이 있다.
             Analytics.capture("pick_all_paged", mapOf("section" to section.analyticsName, "page" to pages))
@@ -135,9 +135,7 @@ fun PickAllScreen(
             PickLongPress {
                 if (section == PickSection.Match) {
                     val state = rememberLazyListState()
-                    // 끝에서 3번째 카드가 보이면 다음 페이지.
-                    val nearEnd by remember { derivedStateOf { (state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= state.layoutInfo.totalItemsCount - 3 } }
-                    LaunchedEffect(state) { snapshotFlow { nearEnd }.collect { if (it && cards.isNotEmpty()) loadMore() } }
+                    LoadMoreNearEnd(section, { cards }, { state.layoutInfo.visibleItemsInfo.lastOrNull()?.index }) { loadMore() }
                     LazyColumn(
                         state = state,
                         contentPadding = PaddingValues(top = 8.dp, bottom = 32.dp),
@@ -152,8 +150,7 @@ fun PickAllScreen(
                     }
                 } else {
                     val state = rememberLazyGridState()
-                    val nearEnd by remember { derivedStateOf { (state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= state.layoutInfo.totalItemsCount - 3 } }
-                    LaunchedEffect(state) { snapshotFlow { nearEnd }.collect { if (it && cards.isNotEmpty()) loadMore() } }
+                    LoadMoreNearEnd(section, { cards }, { state.layoutInfo.visibleItemsInfo.lastOrNull()?.index }) { loadMore() }
                     LazyVerticalGrid(
                         columns = GridCells.Fixed(2),
                         state = state,
@@ -178,6 +175,18 @@ fun PickAllScreen(
 
     PickMenuHost(menuTarget) { menuTarget = null }
     ConnectionLostPopup("pick_all".takeIf { connectionLost }) { connectionLost = false }
+}
+
+/**
+ * 끝에서 3번째 카드가 보이면 다음 페이지. 받은 수를 같이 본다 — 2열 그리드는 첫 페이지부터 끝이 보여서
+ * 「끝에 가까워졌다」만 보면 값이 안 바뀌고, 다음 페이지를 영영 안 부른다.
+ */
+@Composable
+private fun LoadMoreNearEnd(key: Any, cards: () -> List<Api.PickCard>, lastVisible: () -> Int?, loadMore: suspend () -> Unit) {
+    LaunchedEffect(key) {
+        snapshotFlow { ((lastVisible() ?: 0) >= PickEdits.visible(cards()).size - 3) to cards().size }
+            .collect { (nearEnd, count) -> if (nearEnd && count > 0) loadMore() }
+    }
 }
 
 private fun androidx.compose.foundation.lazy.LazyListScope.footer(loading: Boolean, failed: Boolean, onRetry: () -> Unit) {

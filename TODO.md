@@ -15,6 +15,9 @@
 - [ ] 픽 삭제(확인창 없음, 실패하면 되돌아옴), 닉네임 신고 뒤 차단 제안, 신고 「기타」 입력 시 키보드
 - [ ] 한국어 어절 줄바꿈은 Android 13+에서만 된다
 
+- [x] 전체보기 2열에서 다음 페이지를 안 부르던 문제(`PickAllScreen.LoadMoreNearEnd`) — 기기 확인됨
+- 2026-12-22 사용자가 moto g(디버그 빌드)로 전반 확인: 공유 링크로 앱 열림, 전체보기 스크롤 정상. 위 항목별로는 따로 듣지 않았다. Play 서명 빌드의 링크 바로 열기는 아직
+
 ## 🎨 1.4.0 — Picks 화면 개선 1.0 (2026-12-01 기획 승인, 등록)
 
 정본은 `../dignify-design/app-changes.mdx` 「Picks 화면 개선 1.0」 항목 1~9(AS-IS·TO-BE·수치). 시안은 디자인 Storybook **Screens › 2. Picks**(메인 → 전체보기 → 상세 → 재생, 새 픽 → 설정 → 커버 고르기 → 올리기를 한 프로토타입으로. Controls로 내 사진 유무·올리기 결과(통과·차단·실패)·유저의 다른 픽 수·장르 수를 바꿔 볼 수 있다). 확정 스냅샷: 「가이드 › 버전 비교」 `picks-화면-개선-1.0`.
@@ -171,7 +174,7 @@ iOS 기준 파일은 괄호 안. 이름·속성은 두 앱이 같아야 한다.
   - 받기: 매니페스트에 `https://dignify.web.app/pick/` App Links(`autoVerify`)와 `dignify://pick/…` 필터를 단다. `MainActivity`에 `launchMode`가 없어 앱이 켜져 있을 때 화면이 하나 더 생길 수 있으니 같이 정할 것
   - 열기: 픽 탭 → 그 픽 상세(`source: link`). `captureOpenSource`는 지금 `app_opened_link`만 찍고 끝나므로 주소를 읽는 코드를 더한다. `weekly`·숫자가 아닌 id·다른 호스트는 무시. 로그인 전이면 들어온 뒤에 연다
   - App Links용 `../dignify-web/.well-known/assetlinks.json`: Play 앱 서명 키 SHA-256(`CA:AE:…`)으로 만들었다(2026-12-22). 업로드 키(`C2:C9:…`)로 서명한 로컬 빌드는 검증이 안 되는 게 정상이다
-  - `../dignify-web/pick.html`: 카카오톡·인스타그램 안 브라우저면 안드로이드도 앱을 먼저 연다(`intent://`). 앱이 없거나 1.3.2 이하면 Play로 간다
+  - `../dignify-web/pick.html`: 안드로이드는 크롬을 포함해 어느 브라우저든 앱을 먼저 연다(`intent://`). 링크 검증이 안 된 기기도 앱으로 간다. 앱이 없거나 1.3.2 이하면 Play로 간다
   - ⚠️ `dignify-web`은 `threads/`까지 폴더째 `./deploy.sh`로 배포한다. 빼고 배포하면 Threads 발행에 쓰는 운영 이미지가 지워진다(2026-12-22 확인: 37장 모두 이미 공개 상태). 배포 전에 로컬에만 있는 `threads/` 이미지가 있는지 운영과 비교하고, 있으면 먼저 물을 것
 - 커버·수정 서버는 2026-12-10에 배포됐다(`b9f0893`, `../dignify-backend/TODO.md` 「P1-g. 1.4.0 Picks QA에서 나온 서버 작업」 1번). 바로 붙이면 된다
 - 검색 첫 결과의 `track_viewed`: 안드로이드는 이미 찍힌다. iOS만 고쳤다
