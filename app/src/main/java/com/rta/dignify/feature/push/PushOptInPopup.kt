@@ -1,5 +1,11 @@
 package com.rta.dignify.feature.push
 
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -130,7 +136,7 @@ fun PushOptInPopup(
                 colors = ButtonDefaults.buttonColors(containerColor = DSColor.brand),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(52.dp),
+                    .heightIn(min = 52.dp),
             ) {
                 Text(stringResource(R.string.push_optin_accept), color = Color.White)
             }
@@ -183,12 +189,12 @@ fun ConsentPopup(
                 )
                 Text(message, style = DSTypography.bodySmall, color = DSColor.textSecondary, textAlign = TextAlign.Center)
             }
-            Row(Modifier.fillMaxWidth().height(48.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max).heightIn(min = 48.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Box(
                     Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(DSRadius.medium)).clickable(onClick = onDecline),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(declineLabel, style = DSTypography.body, color = DSColor.textTertiary)
+                    Text(declineLabel, style = DSTypography.body, color = DSColor.textTertiary, textAlign = TextAlign.Center)
                 }
                 Box(
                     Modifier
@@ -199,7 +205,7 @@ fun ConsentPopup(
                         .clickable(onClick = onAccept),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(acceptLabel, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                    Text(acceptLabel, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color.White, textAlign = TextAlign.Center)
                 }
             }
         }
@@ -255,8 +261,10 @@ fun ConsentSheet(
     ) {
           Box {
             Column(
+                // 짧은 화면에선 시트가 화면보다 길어진다. 스크롤이 없으면 아래 버튼이 잘린다.
                 Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .padding(top = 24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
@@ -300,7 +308,15 @@ fun ConsentSheet(
                     )
                 }
                 // 설명 → 미리보기 24(iOS `.padding(.top, 24)`).
-                Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 24.dp)) { NotificationPreview(artworkUrl) }
+                Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 24.dp)) {
+                    BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+                        // 위치가 전부 절대값인 그림이라, 좁은 화면에선 배율을 낮춰 통째로 줄인다. 글자도 글꼴 설정을 안 탄다.
+                        val density = LocalDensity.current.density * (maxWidth / 343.dp).coerceAtMost(1f)
+                        CompositionLocalProvider(LocalDensity provides Density(density, fontScale = 1f)) {
+                            NotificationPreview(artworkUrl)
+                        }
+                    }
+                }
                 Column(
                     Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -315,7 +331,7 @@ fun ConsentSheet(
                     Box(
                         Modifier
                             .fillMaxWidth()
-                            .height(50.dp)
+                            .heightIn(min = 50.dp)
                             .clip(RoundedCornerShape(DSRadius.medium))
                             .background(DSColor.brand)
                             .clickable(onClick = onAccept),
@@ -326,7 +342,7 @@ fun ConsentSheet(
                     Box(
                         Modifier
                             .padding(top = 12.dp, bottom = 32.dp)
-                            .height(34.dp)
+                            .heightIn(min = 34.dp)
                             .clip(RoundedCornerShape(DSRadius.medium))
                             .clickable(onClick = onSnooze)
                             .padding(horizontal = 12.dp),
@@ -364,8 +380,8 @@ private fun NotificationPreview(artworkUrl: String?) {
                 .background(DSColor.surface, RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)),
         )
         Box(Modifier.offset(155.dp, 11.dp).size(32.dp, 8.dp).background(DSColor.borderLight, RoundedCornerShape(50)))
-        Box(Modifier.offset(39.dp, 40.dp).size(262.dp, 59.dp).background(DSColor.background, RoundedCornerShape(18.dp)))
-        Box(Modifier.offset(31.dp, 27.dp).size(280.dp, 63.dp).background(DSColor.background, RoundedCornerShape(18.dp)))
+        Box(Modifier.offset(39.dp, 40.dp).size(262.dp, 59.dp).background(DSColor.background.copy(alpha = 0.7f), RoundedCornerShape(18.dp)))
+        Box(Modifier.offset(31.dp, 27.dp).size(280.dp, 63.dp).shadow(4.dp, RoundedCornerShape(18.dp), ambientColor = Color.Black.copy(alpha = 0.1f), spotColor = Color.Black.copy(alpha = 0.1f)).background(DSColor.background, RoundedCornerShape(18.dp)))
         val iconModifier = Modifier.offset(44.dp, 42.dp).size(34.dp).clip(RoundedCornerShape(8.dp))
         if (artworkUrl != null) {
             AsyncImage(model = artworkUrl, contentDescription = null, contentScale = ContentScale.Crop, modifier = iconModifier.background(DSColor.surface))
@@ -379,7 +395,7 @@ private fun NotificationPreview(artworkUrl: String?) {
         )
         Text(
             stringResource(R.string.consent_sheet_preview_body),
-            fontSize = 10.sp, color = DSColor.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            fontSize = 10.sp, color = DSColor.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.offset(85.dp, 59.dp).width(226.dp),
         )
         Box(

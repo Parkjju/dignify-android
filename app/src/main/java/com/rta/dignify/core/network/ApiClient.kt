@@ -125,10 +125,10 @@ private suspend fun HttpResponse.orThrow(): HttpResponse {
     throw ApiException(status.value, error?.code, error?.message)
 }
 
-/** OkHttp 기본(10초)보다 오래 걸릴 수 있는 요청용. 값은 iOS와 같다. */
-private fun HttpRequestBuilder.waitUpTo(seconds: Long) = timeout {
+/** OkHttp 기본(10초)보다 오래 걸릴 수 있는 요청용. [idle]은 데이터가 멈춘 채 기다리는 시간이고, iOS `timeout`과 같은 뜻이다. */
+private fun HttpRequestBuilder.waitUpTo(seconds: Long, idle: Long = seconds) = timeout {
     requestTimeoutMillis = seconds * 1_000
-    socketTimeoutMillis = seconds * 1_000
+    socketTimeoutMillis = idle * 1_000
 }
 
 /**
@@ -412,13 +412,13 @@ class ApiClient(
                     append(HttpHeaders.ContentDisposition, "filename=\"cover.jpg\"")
                 })
             },
-        ) { waitUpTo(20) }
+        ) { waitUpTo(60, idle = 10) } // 느려도 올라가는 중이면 끊지 않는다.
         return response.orThrow().body()
     }
 
     suspend fun coverPhotos(): List<Api.CoverPhoto> = client.get("$baseUrl/picks/cover-photos").body()
 
-    suspend fun deletePick(pickId: Long): HttpResponse = client.delete("$baseUrl/picks/$pickId")
+    suspend fun deletePick(pickId: Long): HttpResponse = client.delete("$baseUrl/picks/$pickId").orThrow()
 
     /** 이모지 하나. 같은 픽에 다시 부르면 교체된다(반응은 유저당 하나). */
     suspend fun setReaction(pickId: Long, emoji: String): HttpResponse =

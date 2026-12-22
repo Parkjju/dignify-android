@@ -1,5 +1,6 @@
 package com.rta.dignify.feature.picks
 
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -12,7 +13,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -333,14 +333,12 @@ fun PickComposeSheet(onDismiss: () -> Unit, onCreated: () -> Unit) {
                         )
                         if (selected.isNotEmpty()) {
                             // Text에 배경을 직접 씌우면 알약 높이가 글꼴 줄 높이를 따라가
-                            // 옆 13sp 텍스트와 중심이 어긋난다. Box로 감싸 높이를 고정하고
-                            // 안에서 가운데 정렬한다.
+                            // 옆 13sp 텍스트와 중심이 어긋난다. Box로 감싸 안에서 가운데 정렬한다.
                             Box(
                                 Modifier
                                     .clip(CircleShape)
                                     .background(DSColor.brandLight)
-                                    .height(18.dp)
-                                    .padding(horizontal = 7.dp),
+                                    .padding(horizontal = 7.dp, vertical = 2.dp),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Text(
@@ -392,7 +390,7 @@ fun PickComposeSheet(onDismiss: () -> Unit, onCreated: () -> Unit) {
 
                 else -> LazyColumn(
                     modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(horizontal = 20.dp),
+                    contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     sections.forEach { section ->
@@ -443,15 +441,20 @@ fun PickComposeSheet(onDismiss: () -> Unit, onCreated: () -> Unit) {
                         Text(it, style = DSTypography.caption, color = DSColor.destructive)
                     }
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
                     // 0곡일 땐 개수가 아니라 무엇을 하라는 말이 필요하다.
                     Text(
                         if (selected.isEmpty()) stringResource(R.string.pick_select_prompt)
                         else stringResource(R.string.pick_selected_count, selected.size),
                         fontSize = 14.sp,
                         color = if (selected.isEmpty()) DSColor.textTertiary else DSColor.textPrimary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
                     )
-                    Spacer(Modifier.weight(1f))
                     Box(
                         Modifier
                             .clip(RoundedCornerShape(DSRadius.medium))
@@ -467,7 +470,7 @@ fun PickComposeSheet(onDismiss: () -> Unit, onCreated: () -> Unit) {
                                 )
                                 showTitleStep = true
                             }
-                            .height(40.dp)
+                            .heightIn(min = 40.dp)
                             .padding(horizontal = 20.dp),
                         contentAlignment = Alignment.Center,
                     ) {

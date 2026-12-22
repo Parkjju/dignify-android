@@ -1,5 +1,6 @@
 package com.rta.dignify.feature.picks
 
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -16,7 +17,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -212,19 +212,19 @@ private fun <T : PickTrackLike> SettingsContent(
                 CoverArt(
                     url = state.cover.url(selected)?.itunesArtworkUrl(600),
                     background = DSColor.surface,
-                    modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(DSRadius.medium)),
+                    modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp)),
                     contentDescription = stringResource(R.string.pick_cover_choose),
                 )
                 // ✎ 배지 → 커버 고르기
                 Box(
                     Modifier
                         .align(Alignment.BottomEnd)
-                        .padding(4.dp)
-                        .size(26.dp)
+                        .padding(6.dp)
+                        .size(28.dp)
                         .clip(CircleShape)
-                        .background(DSColor.brand),
+                        .background(Color.White.copy(alpha = 0.92f)),
                     contentAlignment = Alignment.Center,
-                ) { Icon(Icons.Filled.Edit, null, tint = Color.White, modifier = Modifier.size(14.dp)) }
+                ) { Icon(Icons.Filled.Edit, null, tint = DSColor.textPrimary, modifier = Modifier.size(14.dp)) }
             }
 
             Label(stringResource(R.string.pick_title_label), Modifier.padding(top = 24.dp))
@@ -256,7 +256,7 @@ private fun <T : PickTrackLike> SettingsContent(
                 .navigationBarsPadding()
                 .padding(horizontal = 20.dp, vertical = 12.dp)
                 .fillMaxWidth()
-                .height(52.dp)
+                .heightIn(min = 52.dp)
                 .clip(RoundedCornerShape(DSRadius.medium))
                 .background(DSColor.brand)
                 .clickable(enabled = !state.isSubmitting, onClick = onSubmit),
@@ -438,7 +438,7 @@ private fun CoverPicker(
                         stringResource(R.string.pick_cover_add),
                         style = DSTypography.callout,
                         color = DSColor.brand,
-                        modifier = Modifier.padding(bottom = 10.dp).clickable(onClick = pickPhoto),
+                        modifier = Modifier.padding(bottom = 8.dp).clickable(onClick = pickPhoto),
                     )
                 }
             }
@@ -473,7 +473,8 @@ private fun CoverPicker(
             )
             Box(
                 Modifier
-                    .height(48.dp)
+                    .padding(start = 12.dp)
+                    .heightIn(min = 48.dp)
                     .clip(RoundedCornerShape(DSRadius.medium))
                     .background(DSColor.brand)
                     .clickable { onConfirm(pending) }
@@ -508,10 +509,12 @@ private fun CoverCell(url: String, selected: Boolean) {
 private fun NoticeCard(title: String, message: String, onConfirm: () -> Unit) {
     Column(
         Modifier
-            .padding(horizontal = 20.dp)
+            .safeDrawingPadding()
+            .padding(20.dp)
             .fillMaxWidth()
             .background(DSColor.background, RoundedCornerShape(DSRadius.large))
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = {})
+            .verticalScroll(rememberScrollState())
             .padding(20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -525,7 +528,7 @@ private fun NoticeCard(title: String, message: String, onConfirm: () -> Unit) {
             textAlign = TextAlign.Center,
         )
         Box(
-            Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(DSRadius.medium)).background(DSColor.brand).clickable(onClick = onConfirm),
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(DSRadius.medium)).background(DSColor.brand).clickable(onClick = onConfirm),
             contentAlignment = Alignment.Center,
         ) { Text(stringResource(R.string.ok), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color.White) }
     }
@@ -571,12 +574,11 @@ private fun OutlineField(value: String, onValueChange: (String) -> Unit, placeho
 private fun SheetNav(title: String, onBack: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = DSColor.textPrimary) }
-        Text(title, style = DSTypography.title2, color = DSColor.textPrimary)
-        Spacer(Modifier.weight(1f))
+        Text(title, style = DSTypography.title2, color = DSColor.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
 @Composable
 private fun Label(text: String, modifier: Modifier = Modifier) {
-    Text(text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = DSColor.textSecondary, modifier = modifier.padding(bottom = 10.dp))
+    Text(text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = DSColor.textSecondary, modifier = modifier.padding(bottom = 8.dp))
 }

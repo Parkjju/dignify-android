@@ -1,5 +1,9 @@
 package com.rta.dignify.feature.digging
 
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -127,6 +131,8 @@ fun DiggingProfileScreen(
     onSeeAllPicks: (List<Api.Pick>, String?) -> Unit,
 ) {
     var range by remember { mutableStateOf("all") }
+    // 「다시 시도」. 같은 range를 다시 넣는 것만으론 아래 효과가 안 돈다.
+    var retryTick by remember { mutableIntStateOf(0) }
     var stats by remember { mutableStateOf<DiggingStats?>(null) }
     var statsFailed by remember { mutableStateOf(false) }
 
@@ -139,7 +145,7 @@ fun DiggingProfileScreen(
     // 상단바에 두면 어느 섹션을 편집하는지 알 수 없다. 그래서 섹션 헤더에 둔다.
     var isEditingCrate by remember { mutableStateOf(false) }
 
-    LaunchedEffect(range) {
+    LaunchedEffect(range, retryTick) {
         // range를 바꾸면 먼저 비운다 — 이전 숫자가 새 라벨 아래 잠깐이라도 남으면 안 된다.
         stats = null
         statsFailed = false
@@ -256,7 +262,7 @@ fun DiggingProfileScreen(
                         style = DSTypography.body,
                         color = DSColor.textSecondary,
                     )
-                    TextButton(onClick = { statsFailed = false; range = range }) {
+                    TextButton(onClick = { retryTick++ }) {
                         Text(stringResource(R.string.feed_retry), color = DSColor.brand)
                     }
                 }
@@ -477,14 +483,15 @@ private fun Headline(s: DiggingStats) {
 @Composable
 private fun VolumePair(s: DiggingStats) {
     Row(
-        Modifier.padding(horizontal = 20.dp),
+        // 한쪽 라벨만 두 줄이 돼도 두 상자 높이가 같게.
+        Modifier.padding(horizontal = 20.dp).height(IntrinsicSize.Max),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         // 세는 기준(5초·세션당 1회·피드 한정)이 숫자만 봐선 안 드러나서 여기만 안내를 붙인다.
         // 담은 곡은 하입 버튼을 누른 결과라 설명이 필요 없다.
         StatBox(s.distinctListenedCount, stringResource(R.string.stats_listened),
-            note = stringResource(R.string.stats_listened_note), modifier = Modifier.weight(1f))
-        StatBox(s.hypeCount, stringResource(R.string.stats_hyped), modifier = Modifier.weight(1f))
+            note = stringResource(R.string.stats_listened_note), modifier = Modifier.weight(1f).fillMaxHeight())
+        StatBox(s.hypeCount, stringResource(R.string.stats_hyped), modifier = Modifier.weight(1f).fillMaxHeight())
     }
 }
 
@@ -494,16 +501,22 @@ private fun StatBox(value: Int, label: String, note: String? = null, modifier: M
     Column(
         modifier
             .background(DSColor.surface, RoundedCornerShape(16.dp))
-            .padding(vertical = 20.dp),
+            .padding(horizontal = 8.dp, vertical = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Text("$value", fontSize = 30.sp, fontWeight = FontWeight.Bold, color = DSColor.textPrimary)
+        Text("$value", fontSize = 30.sp, fontWeight = FontWeight.Bold, color = DSColor.textPrimary, maxLines = 1)
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Text(label, style = DSTypography.caption, color = DSColor.textSecondary)
+            Text(
+                label,
+                style = DSTypography.caption,
+                color = DSColor.textSecondary,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.weight(1f, fill = false),
+            )
             if (note != null) {
                 Icon(
                     Icons.Outlined.Info,
@@ -573,6 +586,8 @@ private fun LensColumn(lens: Lens, items: List<DiggingStats.Count>, modifier: Mo
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
                 color = tint,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
         if (items.isEmpty()) {
@@ -671,7 +686,7 @@ private fun CrateSection(
                             .fillMaxWidth()
                             .clickable(onClick = onSeeAll)
                             .padding(horizontal = 20.dp)
-                            .height(44.dp),
+                            .heightIn(min = 44.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(

@@ -179,10 +179,17 @@ private fun InfoText(text: String) {
 @Composable
 fun PickSectionHeader(title: String, onSeeAll: (() -> Unit)?, modifier: Modifier = Modifier) {
     Row(modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, style = DSTypography.title2, color = Color.White, modifier = Modifier.weight(1f))
+        Text(
+            title,
+            style = DSTypography.title2,
+            color = Color.White,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
         if (onSeeAll != null) {
             Text(
-                stringResource(R.string.pick_see_all),
+                stringResource(R.string.see_all),
                 style = DSTypography.callout,
                 color = DSColor.pickAccent,
                 modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onSeeAll).padding(4.dp),
@@ -238,25 +245,28 @@ fun PickFireButton(on: Boolean, size: Dp, onClick: (() -> Unit)?, shape: android
             .background(if (on) DSColor.brand else DSColor.fillOnDarkSubtle)
             .let { if (onClick != null) it.clickable(interactionSource = source, indication = null) { click() } else it },
         contentAlignment = Alignment.Center,
-    ) { Text(PickReaction.PRIMARY, fontSize = (size.value * 0.45f).sp) }
+    ) { Text(PickReaction.PRIMARY, fontSize = if (size > 40.dp) 20.sp else 14.sp) }
 }
 
 // MARK: 타일
 
-/** 메인 1번: 185 정사각 커버 + 제목 2줄(`body`) + 정보줄. */
+/** 누름 효과를 커버 모서리에 맞춘다. 아래는 각지게 — 둥글리면 마지막 줄 첫 글자가 깎인다. */
+private val TileShape = RoundedCornerShape(topStart = DSRadius.medium, topEnd = DSRadius.medium)
+
+/** 메인 1번: 185 정사각 커버 + 제목. 한 줄 제목도 두 줄 자리를 잡아 줄 높이가 들쭉날쭉하지 않다. */
 @Composable
 fun PickRailTile(card: Api.PickCard, onOpen: () -> Unit, onMenu: (() -> Unit)?) {
-    Column(Modifier.width(185.dp).clip(RoundedCornerShape(DSRadius.medium)).pickPress(onOpen, onMenu)) {
+    Column(Modifier.width(185.dp).clip(TileShape).pickPress(onOpen, onMenu)) {
         Cover(card.coverUrl, Modifier.size(185.dp).clip(RoundedCornerShape(DSRadius.medium)))
         Text(
             card.displayTitle(),
             style = DSTypography.body,
             color = Color.White,
+            minLines = 2,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(top = 8.dp),
         )
-        InfoText(card.infoLine())
     }
 }
 
@@ -266,10 +276,10 @@ fun PickRowTile(card: Api.PickCard, onOpen: () -> Unit, onMenu: (() -> Unit)?, o
     Row(
         Modifier.fillMaxWidth().pickPress(onOpen, onMenu).padding(horizontal = 16.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Cover(card.coverUrl, Modifier.size(64.dp).clip(RoundedCornerShape(8.dp)), size = 200)
-        Column(Modifier.weight(1f)) {
+        Cover(card.coverUrl, Modifier.size(64.dp).clip(RoundedCornerShape(12.dp)), size = 200)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(card.displayTitle(), style = DSTypography.bodyMedium, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
             InfoText(card.infoLine())
         }
@@ -283,7 +293,7 @@ fun PickRowTile(card: Api.PickCard, onOpen: () -> Unit, onMenu: (() -> Unit)?, o
  */
 @Composable
 fun PickWideTile(card: Api.PickCard, onOpen: () -> Unit, onMenu: (() -> Unit)?) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(RoundedCornerShape(DSRadius.medium)).pickPress(onOpen, onMenu)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(TileShape).pickPress(onOpen, onMenu)) {
         Box(Modifier.fillMaxWidth().aspectRatio(1.7f).clip(RoundedCornerShape(DSRadius.medium)).background(DSColor.pickElevated)) {
             AsyncImage(
                 model = card.coverUrl?.itunesArtworkUrl(200),
@@ -299,7 +309,7 @@ fun PickWideTile(card: Api.PickCard, onOpen: () -> Unit, onMenu: (() -> Unit)?) 
             color = Color.White,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 10.dp),
+            modifier = Modifier.padding(top = 10.dp, bottom = 4.dp),
         )
         InfoText(card.infoLine())
     }
@@ -308,7 +318,7 @@ fun PickWideTile(card: Api.PickCard, onOpen: () -> Unit, onMenu: (() -> Unit)?) 
 /** 2번·유저 픽 전체보기: 2열 그리드 칸. 정사각 커버 + 제목 1줄 + 정보줄. */
 @Composable
 fun PickGridTile(card: Api.PickCard, onOpen: () -> Unit, onMenu: (() -> Unit)?) {
-    Column(Modifier.clip(RoundedCornerShape(DSRadius.medium)).pickPress(onOpen, onMenu)) {
+    Column(Modifier.clip(TileShape).pickPress(onOpen, onMenu)) {
         Cover(card.coverUrl, Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(DSRadius.medium)))
         Text(
             card.displayTitle(),
@@ -316,7 +326,7 @@ fun PickGridTile(card: Api.PickCard, onOpen: () -> Unit, onMenu: (() -> Unit)?) 
             color = Color.White,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 8.dp),
+            modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
         )
         InfoText(card.infoLine())
     }
@@ -325,7 +335,7 @@ fun PickGridTile(card: Api.PickCard, onOpen: () -> Unit, onMenu: (() -> Unit)?) 
 /** 상세 아래 「다른 픽」: 140 정사각 + 제목 1줄 + 「N곡」. */
 @Composable
 fun PickMiniTile(card: Api.PickCard, onOpen: () -> Unit) {
-    Column(Modifier.width(140.dp).clip(RoundedCornerShape(DSRadius.medium)).clickable(onClick = onOpen)) {
+    Column(Modifier.width(140.dp).clip(TileShape).clickable(onClick = onOpen)) {
         Cover(card.coverUrl, Modifier.size(140.dp).clip(RoundedCornerShape(DSRadius.medium)), size = 400)
         Text(
             card.displayTitle(),
@@ -333,7 +343,7 @@ fun PickMiniTile(card: Api.PickCard, onOpen: () -> Unit) {
             color = Color.White,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 8.dp),
+            modifier = Modifier.padding(top = 6.dp, bottom = 6.dp),
         )
         InfoText(stringResource(R.string.pick_track_count, card.trackCount))
     }

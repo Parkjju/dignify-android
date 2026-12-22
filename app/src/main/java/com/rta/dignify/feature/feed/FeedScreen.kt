@@ -1,9 +1,12 @@
 package com.rta.dignify.feature.feed
 
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -29,7 +32,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -45,8 +47,6 @@ import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
@@ -58,7 +58,6 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material.icons.filled.MoreHoriz
-import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -71,7 +70,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -80,7 +78,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -99,13 +96,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
@@ -789,10 +784,11 @@ fun TrackDetailSheet(trackId: Int, onDismiss: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TrackDetailContent(d: Api.TrackDetail) {
     val context = LocalContext.current
-    Column(Modifier.fillMaxWidth()) {
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             AsyncImage(
                 model = ImageRequest.Builder(context)
@@ -828,9 +824,10 @@ private fun TrackDetailContent(d: Api.TrackDetail) {
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                Row(
+                FlowRow(
                     Modifier.padding(top = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     d.genreName?.let { DetailBadge(it) }
                     // "2024-03-15T00:00:00Z" → "2024.03.15". 앞 10자만 쓰므로 파싱이 필요 없다.
@@ -849,7 +846,7 @@ private fun TrackDetailContent(d: Api.TrackDetail) {
             modifier = Modifier.padding(bottom = 14.dp),
         )
         // 5행 고정. 하입 수에 따라 시트 높이가 들썩이지 않게 iOS가 잡아둔 값을 그대로 쓴다.
-        Box(Modifier.fillMaxWidth().height(149.dp)) {
+        Box(Modifier.fillMaxWidth().heightIn(min = 149.dp)) {
             if (d.firstHypers.isEmpty()) {
                 Text(
                     stringResource(R.string.no_hypes_yet),
@@ -860,8 +857,14 @@ private fun TrackDetailContent(d: Api.TrackDetail) {
                 Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     d.firstHypers.forEach { user ->
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Text("@${user.nickname}", color = DSColor.textPrimary, fontSize = 14.sp)
-                            Spacer(Modifier.weight(1f))
+                            Text(
+                                "@${user.nickname}",
+                                color = DSColor.textPrimary,
+                                fontSize = 14.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f).padding(end = 12.dp),
+                            )
                             user.hypedAt?.let { at ->
                                 Text(
                                     formatHypedAt(at),
@@ -881,7 +884,7 @@ private fun TrackDetailContent(d: Api.TrackDetail) {
             modifier = Modifier
                 .padding(top = 24.dp)
                 .fillMaxWidth()
-                .height(48.dp)
+                .heightIn(min = 48.dp)
                 .border(1.dp, DSColor.border, RoundedCornerShape(16.dp)),
         ) {
             Row(
@@ -1102,6 +1105,7 @@ private fun TrackCard(
                         similar != null -> ContextPill(stringResource(R.string.feels_like, similar))
                         feed.genreName != null -> ContextPill(feed.genreName)
                     }
+                  Column {
                     Text(
                         feed.trackName,
                         color = Color.White,
@@ -1116,7 +1120,10 @@ private fun TrackCard(
                         fontSize = 14.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        // 위 칸 간격은 8인데 곡명·아티스트는 한 덩어리라 3으로 붙인다.
+                        modifier = Modifier.padding(top = 3.dp),
                     )
+                  }
                 }
                 // IconButton은 아이콘 아래로 10의 여백(48 − 28)/2가 있어서 그만큼 내려야 아래선이 맞는다.
                 Box(Modifier.offset(y = 10.dp)) {
@@ -1273,9 +1280,12 @@ private fun ContextPill(label: String) {
         color = Color.White.copy(alpha = 0.9f),
         fontSize = 11.sp,
         fontWeight = FontWeight.SemiBold,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
         modifier = Modifier
             .clip(RoundedCornerShape(50))
             .background(Color.White.copy(alpha = 0.15f))
+            .border(1.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(50))
             .padding(horizontal = 10.dp, vertical = 5.dp),
     )
 }
@@ -1314,7 +1324,10 @@ private fun ContextBadge(text: String, visible: Boolean, modifier: Modifier = Mo
         color = Color.White,
         fontSize = 13.sp,
         fontWeight = FontWeight.SemiBold,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
         modifier = modifier
+            .padding(horizontal = 20.dp)
             .clip(RoundedCornerShape(50))
             .background(Color.Black.copy(alpha = 0.55f))
             .padding(horizontal = 14.dp, vertical = 7.dp),
@@ -1361,8 +1374,14 @@ private fun SearchControls(
             Row(
                 Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp).fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                // 검색 버튼은 오른쪽 끝에 고정하고, 알약은 가운데 묶음이 남는 폭 안에서만 줄어든다.
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
+              Row(
+                Modifier.weight(1f).padding(end = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+              ) {
                 // 성향 버튼을 피드 안에 두는 이유는 **효과가 보이는 자리가 여기뿐**이기 때문이다.
                 // 설정 화면에서 끄면 무엇이 달라졌는지 기억으로 비교해야 한다.
                 if (onToggleMode != null) {
@@ -1413,8 +1432,6 @@ private fun SearchControls(
                     // 지금 피드가 무엇으로 만들어졌는지를 **항상** 띄운다. 껐을 때만 띄우면 켜진 상태가
                     // 무명(無名)이라, 유저가 이 버튼이 무엇을 바꾸는지 눌러 보기 전엔 알 수 없다.
                     // 문구는 설정 이름("켜짐/꺼짐")이 아니라 지금 보고 있는 것을 말한다.
-                    // 폭을 나눠 갖지 않는다 — 뒤 Spacer와 weight를 같이 걸면 남는 폭을 반씩 나눠서
-                    // 「좋아요한 곡 따라가는 중」이 말줄임으로 잘렸다.
                     Row(
                         Modifier
                             .clip(RoundedCornerShape(50))
@@ -1433,6 +1450,8 @@ private fun SearchControls(
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
                             maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
                         )
                         Icon(
                             Icons.Filled.SwapHoriz,
@@ -1443,7 +1462,7 @@ private fun SearchControls(
                     }
                 }
 
-                Spacer(Modifier.weight(1f))
+              }
                 IconButton(onClick = onOpen, modifier = Modifier.size(40.dp)) {
                     Icon(
                         Icons.Filled.Search,
@@ -1512,7 +1531,7 @@ private fun EmptyState(
             // 같은 화면이라, 무엇을 보내는지 확인하고 이름을 고칠 수 있다.
             var showRequest by remember(query) { mutableStateOf(false) }
             TextButton(onClick = { if (Session.requireAccount("artist_request")) showRequest = true }) {
-                Text(stringResource(R.string.artist_request_cta, query), color = DSColor.brand)
+                Text(stringResource(R.string.artist_request_cta, query), color = DSColor.brand, textAlign = TextAlign.Center)
             }
             TextButton(onBack) {
                 Text(stringResource(R.string.feed_back), color = DSColor.textTertiary)

@@ -12,7 +12,6 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -77,9 +76,13 @@ object PickEdits {
         if (!ok) put(current)
     }
 
-    fun delete(card: Api.PickCard) {
-        deleted.add(card.editKey)
+    /** 서버가 삭제를 받은 뒤에만 부른다. */
+    fun delete(pickId: Long) {
+        deleted.add("$PICK_KIND_USER-$pickId")
     }
+
+    fun isDeleted(pickId: Long) = "$PICK_KIND_USER-$pickId" in deleted
+
 }
 
 /** `pick_detail_viewed` — 카드 탭 = 상세(1.4.0). `reason`은 메인 1번·1번 전체보기에만 있다. */
@@ -103,11 +106,11 @@ fun capturePickDetailViewed(kind: String, id: Long, source: String, position: In
 @Composable
 fun PickMenuHost(target: Api.PickCard?, onDismiss: () -> Unit) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     var edit by remember { mutableStateOf<Api.PickCard?>(null) }
-    var delete by remember { mutableStateOf<Api.PickCard?>(null) }
     var report by remember { mutableStateOf<Api.PickCard?>(null) }
     var block by remember { mutableStateOf<Api.PickCard?>(null) }
+    // 닉네임 신고가 접수된 유저. 이어서 차단을 묻는다. 그 사이 화면을 떠났으면 안 묻는다.
+    var askBlock by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(target) {
         target?.let { Analytics.capture("pick_menu_opened", mapOf("pick_id" to it.id, "is_mine" to it.isMine)) }
@@ -115,8 +118,14 @@ fun PickMenuHost(target: Api.PickCard?, onDismiss: () -> Unit) {
     target?.let { card ->
         PickMenuSheet(
             isMine = card.isMine,
+            nickname = card.nickname.orEmpty(),
             onDismiss = onDismiss,
-            onDelete = { onDismiss(); delete = card },
+            onDelete = {
+                onDismiss()
+                Analytics.capture("pick_deleted", mapOf("source" to "picks"))
+                // 앱 스코프 — 결과가 오기 전에 화면을 떠나도 목록에서 빠져야 한다.
+                Session.appScope.launch { deletePick(context, card.id) }
+            },
             onEdit = { onDismiss(); edit = card },
             onReport = { onDismiss(); report = card },
             onBlock = { onDismiss(); block = card },
@@ -131,60 +140,57 @@ fun PickMenuHost(target: Api.PickCard?, onDismiss: () -> Unit) {
             onSubmit = { reason, detail ->
                 report = null
                 // 앱 스코프 — 결과가 오기 전에 화면을 떠나도 숨김과 토스트까지 끝나야 한다.
-                Session.appScope.launch { sendReport(context, card.id, reason, detail) }
+                Session.appScope.launch {
+                    if (sendReport(context, card.id, reason, detail) && reason == "NICKNAME") askBlock = card.nickname
+                }
             },
         )
     }
 
-    block?.let { card ->
-        val nickname = card.nickname.orEmpty()
+    val nickname = block?.nickname ?: askBlock
+    if (nickname != null) {
+        val close = { block = null; askBlock = null }
         AlertDialog(
-            onDismissRequest = { block = null },
-            title = { Text(stringResource(R.string.block_user, nickname)) },
-            text = { Text(stringResource(R.string.block_message)) },
+            onDismissRequest = close,
+            title = {
+                Text(stringResource(if (block != null) R.string.block_user else R.string.block_after_report_title, nickname))
+            },
+            text = {
+                Text(stringResource(if (block != null) R.string.block_message else R.string.block_after_report_message))
+            },
             confirmButton = {
-                TextButton(onClick = { LocalModeration.block(nickname); block = null }) {
+                TextButton(onClick = { LocalModeration.block(nickname); close() }) {
                     Text(stringResource(R.string.block), color = DSColor.destructive)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { block = null }) { Text(stringResource(R.string.cancel), color = DSColor.textSecondary) }
-            },
-            containerColor = DSColor.background,
-        )
-    }
-
-    delete?.let { card ->
-        AlertDialog(
-            onDismissRequest = { delete = null },
-            title = { Text(stringResource(R.string.pick_delete_title)) },
-            confirmButton = {
-                TextButton(onClick = {
-                    delete = null
-                    Analytics.capture("pick_deleted", mapOf("source" to "picks"))
-                    PickEdits.delete(card)
-                    scope.launch { PickMock.skipIfMock { Session.api.deletePick(card.id) } }
-                }) { Text(stringResource(R.string.withdraw_confirm), color = DSColor.destructive) }
-            },
-            dismissButton = {
-                TextButton(onClick = { delete = null }) { Text(stringResource(R.string.cancel), color = DSColor.textSecondary) }
+                TextButton(onClick = close) { Text(stringResource(R.string.cancel), color = DSColor.textSecondary) }
             },
             containerColor = DSColor.background,
         )
     }
 }
 
-/** 접수된 뒤에만 숨기고 센다. 실패하면 픽이 그대로 보여야 다시 신고할 수 있다. */
-private suspend fun sendReport(context: Context, pickId: Long, reason: String, detail: String?) {
+private suspend fun deletePick(context: Context, pickId: Long) {
+    if (!PickMock.active) runCatching { Session.api.deletePick(pickId) }.onFailure {
+        DSToast.show(context.getString(R.string.pick_delete_failed))
+        return
+    }
+    PickEdits.delete(pickId)
+}
+
+/** 접수됐으면 true. 접수된 뒤에만 숨기고 센다 — 실패하면 픽이 그대로 보여야 다시 신고할 수 있다. */
+private suspend fun sendReport(context: Context, pickId: Long, reason: String, detail: String?): Boolean {
     try {
         if (!PickMock.active) Session.api.reportPick(pickId, reason, detail)
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
         DSToast.show(context.getString(R.string.report_failed))
-        return
+        return false
     }
     Analytics.capture("pick_reported", mapOf("reason" to reason, "has_detail" to (detail != null)))
     LocalModeration.hidePick(pickId)
-    DSToast.show(context.getString(R.string.report_sent))
+    DSToast.show(context.getString(R.string.report_sent), context.getString(R.string.report_sent_message))
+    return true
 }

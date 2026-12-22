@@ -63,14 +63,13 @@ fun WhatsNewSheet(highlight: String? = null, onDismiss: () -> Unit) {
                     .weight(1f)
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(24.dp),
+                verticalArrangement = Arrangement.spacedBy(28.dp),
             ) {
                 releases.forEach { release ->
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text(
                             stringResource(R.string.whatsnew_version, release.version),
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            style = DSTypography.caption,
                             color = DSColor.brand,
                         )
                         release.notes.forEach { note ->
@@ -79,14 +78,14 @@ fun WhatsNewSheet(highlight: String? = null, onDismiss: () -> Unit) {
                                 Box(
                                     Modifier
                                         .padding(top = 7.dp)
-                                        .size(4.dp)
+                                        .size(5.dp)
                                         .clip(CircleShape)
-                                        .background(DSColor.border)
+                                        .background(DSColor.brand)
                                 )
                                 Text(
                                     stringResource(note),
                                     style = DSTypography.body,
-                                    color = DSColor.textPrimary,
+                                    color = DSColor.textSecondary,
                                 )
                             }
                         }

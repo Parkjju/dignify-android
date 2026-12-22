@@ -1,12 +1,12 @@
 package com.rta.dignify.feature.artist
 
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -137,7 +137,7 @@ fun ArtistRequestSheet(prefill: String = "", onDismiss: () -> Unit) {
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .height(46.dp)
+                    .heightIn(min = 46.dp)
                     .clip(RoundedCornerShape(12.dp))
                     .background(DSColor.surface)
                     .padding(horizontal = 14.dp),
@@ -177,7 +177,7 @@ fun ArtistRequestSheet(prefill: String = "", onDismiss: () -> Unit) {
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .height(48.dp)
+                    .heightIn(min = 48.dp)
                     .clip(RoundedCornerShape(12.dp))
                     .background(DSColor.brand.copy(alpha = if (canSubmit) 1f else 0.4f))
                     .clickable(enabled = canSubmit) {

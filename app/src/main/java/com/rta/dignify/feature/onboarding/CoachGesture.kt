@@ -12,7 +12,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredWidthIn
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -247,6 +249,9 @@ private fun Hand(tapping: Boolean, clock: () -> Long, reduceMotion: Boolean, fad
 private fun Caption(step: CoachGestureStep, modifier: Modifier) {
     Column(
         modifier
+            // 짧은 화면에선 아트워크가 140dp까지 줄어든다. 캡션이 그 폭·높이에 갇히면 글자가 잘린다.
+            .requiredWidthIn(min = 280.dp)
+            .wrapContentHeight(Alignment.Bottom, unbounded = true)
             .fillMaxWidth()
             .shadow(24.dp, RoundedCornerShape(DSRadius.medium), ambientColor = Color.Black.copy(alpha = .35f))
             .background(DSColor.pickElevated, RoundedCornerShape(DSRadius.medium))

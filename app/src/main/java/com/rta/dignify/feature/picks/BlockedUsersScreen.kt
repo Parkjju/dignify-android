@@ -1,12 +1,12 @@
 package com.rta.dignify.feature.picks
 
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -35,6 +35,7 @@ fun BlockedUsersScreen(onBack: () -> Unit) {
                 stringResource(R.string.no_blocked_users),
                 style = DSTypography.body,
                 color = DSColor.textSecondary,
+                textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth().padding(vertical = 60.dp, horizontal = 20.dp),
             )
             return@ScreenScaffold
@@ -42,11 +43,17 @@ fun BlockedUsersScreen(onBack: () -> Unit) {
         Column {
             blocked.forEach { nickname ->
                 Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 20.dp).height(56.dp),
+                    Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 20.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("@$nickname", fontSize = 15.sp, color = DSColor.textPrimary)
-                    Spacer(Modifier.weight(1f))
+                    Text(
+                        "@$nickname",
+                        fontSize = 15.sp,
+                        color = DSColor.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f).padding(end = 12.dp),
+                    )
                     Text(
                         stringResource(R.string.unblock),
                         fontSize = 14.sp,

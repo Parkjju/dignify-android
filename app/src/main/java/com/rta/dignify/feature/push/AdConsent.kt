@@ -1,5 +1,6 @@
 package com.rta.dignify.feature.push
 
+import androidx.compose.foundation.layout.heightIn
 import android.Manifest
 import android.app.Activity
 import android.content.Context
@@ -11,7 +12,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -249,7 +249,7 @@ fun NotificationSettingsScreen(onBack: () -> Unit) {
                         }
                     }
                     .padding(horizontal = 20.dp)
-                    .height(50.dp),
+                    .heightIn(min = 50.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
@@ -279,6 +279,7 @@ private fun ToggleRow(title: String, note: String, checked: Boolean, enabled: Bo
             .clickable(enabled = enabled) { onChange(!checked) }
             .padding(horizontal = 20.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(title, fontSize = 15.sp, color = DSColor.textPrimary)

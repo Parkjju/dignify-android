@@ -58,7 +58,7 @@ object PushNotifications {
 
     /** 결과 통지(제50조 7항) 문구. 날짜는 서버가 처리한 시각을 기기 날짜로. */
     fun resultText(context: Context, consent: Boolean, processedAt: String): String =
-        context.getString(if (consent) R.string.ad_consent_result_accept else R.string.ad_consent_result_decline, processedDate(processedAt))
+        context.getString(if (consent) R.string.consent_toast_accept else R.string.consent_toast_decline, processedDate(processedAt))
 
     /** 서버 처리 시각(ISO-8601 Instant)을 기기 날짜 YYYY-MM-DD로. */
     fun processedDate(processedAt: String): String =

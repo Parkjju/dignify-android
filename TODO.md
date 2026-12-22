@@ -5,6 +5,16 @@
 > 🎨 **디자인 반영할 것은 `../dignify-design/app-changes.mdx`가 정본이다**(배포본: 디자인 Storybook 「가이드 › 앱 반영 목록」).
 > 시안 버전별로 화면 id · AS-IS · TO-BE · 앱 파일 위치(iOS 기준, Android 파일은 같은 이름의 Screen)가 적혀 있다. 아래 버전부터 차례로 반영하고, 끝나면 그 버전 상태에 Android 버전을 적는다.
 
+## 📱 1.4.0 — 문구·레이아웃 정비 (2026-12-22, 코드 끝 · 실기기 확인 남음)
+
+안드로이드 유저 제보(문구가 어색함, 레이아웃 깨짐). 문구는 xcstrings와 다시 맞췄고, 큰 글꼴은 1.3배까지만 반영, 폭 360dp 미만은 화면째 축소한다(`MainActivity.displayScale`).
+360×568dp·글꼴 1.3배(ko)와 360×640dp(en)로 24개 화면을 PC에서 그려 확인했다.
+
+- [ ] 글꼴 최대 + 화면 크게: 피드·코치마크·픽 상세·새 픽 설정·알림 동의 시트
+- [ ] 라이트/다크 모드에서 상태바 아이콘이 보이는지(피드·픽 = 흰색, 마이·로그인 = 검정)
+- [ ] 픽 삭제(확인창 없음, 실패하면 되돌아옴), 닉네임 신고 뒤 차단 제안, 신고 「기타」 입력 시 키보드
+- [ ] 한국어 어절 줄바꿈은 Android 13+에서만 된다
+
 ## 🎨 1.4.0 — Picks 화면 개선 1.0 (2026-12-01 기획 승인, 등록)
 
 정본은 `../dignify-design/app-changes.mdx` 「Picks 화면 개선 1.0」 항목 1~9(AS-IS·TO-BE·수치). 시안은 디자인 Storybook **Screens › 2. Picks**(메인 → 전체보기 → 상세 → 재생, 새 픽 → 설정 → 커버 고르기 → 올리기를 한 프로토타입으로. Controls로 내 사진 유무·올리기 결과(통과·차단·실패)·유저의 다른 픽 수·장르 수를 바꿔 볼 수 있다). 확정 스냅샷: 「가이드 › 버전 비교」 `picks-화면-개선-1.0`.
@@ -81,8 +91,13 @@ iOS 기준 파일은 괄호 안. 이름·속성은 두 앱이 같아야 한다.
 - [ ] 실기기 확인(링크): `adb shell am start -a android.intent.action.VIEW -d "dignify://pick/user/{id}"` — 앱이 꺼져 있을 때·켜져 있을 때·로그인 전. `launchMode`를 `singleTask`로 바꿨으니 알림 탭과 구글 로그인, 사진 고르기도 같이 본다
 - [ ] 공유: 카카오톡·문자에 이미지와 링크가 같이 가는지, **인스타그램에 이미지가 그대로 가는지**
 - [ ] `assetlinks.json` + `pick.html` 안드로이드 처리 + 웹 배포(아래 「공유 링크」)
-- [ ] What's New 네 번째 줄(아래 「릴리즈」) · Play 데이터 보안 양식 · 업로드
-- iOS엔 있고 여기 목록엔 없던 것: 닉네임 신고 뒤 「차단할까요?」 팝업은 안 만들었다. 내 픽 🔥 50%는 맞췄다
+- [x] What's New 네 번째 줄(아래 「릴리즈」, 문구 확정됨)
+- [ ] Play 데이터 보안 양식 · 업로드
+- [x] **커버 사진 업로드 시간 초과 20초 → 10초** (`ApiClient.uploadCoverPhoto`, iOS `4fb27fa`, 2026-12-22)
+  - ⚠️ `waitUpTo(10)`으로 바꾸지 말 것. `waitUpTo`는 `requestTimeoutMillis`(요청 전체 시간)도 같이 줄여서, 느린 연결에서 올라가던 사진이 10초에 끊긴다. iOS의 10초는 데이터가 멈춘 시간이다
+  - `socketTimeoutMillis`만 10초로 하고 `requestTimeoutMillis`는 60초로 둔다
+- [ ] 실기기 확인: iOS에서 올린 HEIC 사진 커버가 안드로이드에서도 보이는지(QA 122행)
+- iOS엔 있고 여기 목록엔 없던 것: 닉네임 신고 뒤 「차단할까요?」 팝업도 들어갔다(`PickActions.kt` `askBlock`, 2026-12-22 코드로 확인). 내 픽 🔥 50%는 맞췄다
 
 **시작 순서**
 - [x] **0. 커밋 안 된 1.4.0 작업부터 커밋한다.** 12-02에 만든 Picks 화면(수정 14개 + 새 파일 6개: `PickDetailScreen`·`PickAllScreen`·`PickSettingsStep`·`PickTiles`·`PickActions`·`CoverImage`)이 아직 작업 폴더에만 있다. 매니페스트의 `uses-feature portrait` 수정도 여기 섞여 있다
@@ -167,20 +182,20 @@ iOS 기준 파일은 괄호 안. 이름·속성은 두 앱이 같아야 한다.
   - 이 클라이언트는 4xx·5xx에 예외를 안 던지므로 `status.isSuccess()`를 볼 것
 
 **릴리즈**
-- [ ] What's New 1.4.0 (`Changelog.kt` + `strings.xml`) — 앞 세 줄은 넣었다. 네 번째 줄은 문구 결정 대기 — iOS와 같은 문구
+- [x] What's New 1.4.0 (`Changelog.kt` + `strings.xml`) — 네 줄 다 넣었다. iOS와 같은 문구
   - ko 「Picks 화면이 새로워졌어요. 위에는 내 취향과 겹치는 픽, 아래에는 새로 올라온 픽이 보여요.」 / en "Picks has a new look: picks that match your taste up top, the newest ones below."
   - ko 「픽을 누르면 곡 목록부터 보여 드려요. 전체 재생도, 원하는 곡부터 듣기도 할 수 있어요.」 / en "Tap a pick to see its tracks first, then play it all or start from any track."
   - ko 「픽을 만들 때 한 줄 소개를 쓰고, 곡 순서를 바꾸고, 내 사진을 커버로 쓸 수 있어요.」 / en "When you make a pick, add a one-line intro, reorder tracks, and use your own photo as the cover."
-  - ko 「픽 카드를 길게 누르면 신고·차단이나 제목 수정·삭제를 할 수 있어요.」 / en "Press and hold a pick card to report, block, rename, or delete."
-  - ⚠️ 네 번째 줄의 「제목 수정」은 픽 수정이 들어오기 전 문구다. iOS도 아직 안 고쳤다. 두 앱 문구를 같이 정한 뒤 넣을 것
-- [x] 버전 1.4.0, `versionCode` 18 이상 (지금 `17` / `1.3.2`). 노트의 `version`은 `versionName`과 글자까지 같아야 새 소식 화면이 뜬다
+  - ko 「픽 카드를 길게 누르면 신고·차단이나 픽 수정·삭제를 할 수 있어요.」 / en "Press and hold a pick card to report, block, edit, or delete."
+  - 네 번째 줄은 2026-12-22에 「제목 수정」에서 「픽 수정」으로 확정했다(iOS 반영됨). 위 문구 그대로 넣을 것
+- [x] 버전 1.4.0, `versionCode` 18 이상 (지금 `19` / `1.4.0`). 노트의 `version`은 `versionName`과 글자까지 같아야 새 소식 화면이 뜬다
 - [ ] Play Console 데이터 보안 양식에 사진 수집을 더할지 확인한다. 1.4.0부터 커버 사진을 서버에 올린다(iOS는 App Store 개인정보에 「사진 또는 비디오」를 더하기로 했다)
 - [x] `docs/release-notes.md`에 1.4.0 출시 노트
 
 **확인만 — 코드로 봤을 때 할 일이 없거나 결정이 필요한 것**
 - 다른 탭에서 돌아오면 목록 새로 받기: 이미 된다(탭을 옮기면 화면이 새로 만들어져 `load()`가 돈다). iOS만 고쳤다
 - `pick_compose_opened` 중복: 없다(새 픽 설정이 같은 시트 안이라 `LaunchedEffect(Unit)`이 한 번만 돈다). iOS만 고쳤다
-- [x] 네트워크 대기 시간: `ApiClient`에 타임아웃 설정이 없어 OkHttp 기본값(10초)으로 보인다. iOS는 커버 업로드 20초, 올리기 60초다. 사진 커버로 올리면 서버가 검수까지 하므로 10초를 넘을 수 있고, 그러면 서버엔 올라갔는데 앱은 실패로 보인다. 두 요청만 iOS에 맞출 것
+- [x] 네트워크 대기 시간(커버 업로드는 2026-12-22에 iOS를 따라 10초로 다시 맞췄다): `ApiClient`에 타임아웃 설정이 없어 OkHttp 기본값(10초)으로 보인다. iOS는 커버 업로드 10초, 올리기 60초다. 사진 커버로 올리면 서버가 검수까지 하므로 10초를 넘을 수 있고, 그러면 서버엔 올라갔는데 앱은 실패로 보인다. 두 요청만 iOS에 맞출 것
   - 같은 픽이 둘 생기는 문제는 서버가 막는다(12-10 배포: 10분 안에 같은 내용이 다시 오면 새로 안 만들고 201). 실패로 알고 내용을 고쳐 다시 올리면 여전히 둘이 된다
 - 게스트의 Picks 탭: 정해졌다. iOS가 12-10에 안드로이드처럼 목록을 보여 주게 바꿨다. 안드로이드는 고칠 것이 없다
 - `track_dwell`을 둘로 나눠도 연관 구간의 「연달아 5번 넘김」 판정은 안 바뀐다. 안드로이드는 이 판정에 체류 시간을 안 쓴다(iOS만 고쳤다)

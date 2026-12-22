@@ -1,5 +1,7 @@
 package com.rta.dignify.feature.mypage
 
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalOverscrollConfiguration
 import androidx.compose.foundation.background
@@ -159,7 +161,7 @@ fun HypeCollection(
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = DSColor.textTertiary,
-                modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 8.dp),
+                modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 2.dp),
             )
             val listState = rememberLazyListState()
             val trackCount = group.tracks.size
@@ -227,7 +229,8 @@ fun HypeCollection(
             CompositionLocalProvider(LocalOverscrollConfiguration provides null) {
             LazyRow(
                 state = listState,
-                contentPadding = PaddingValues(horizontal = 20.dp),
+                // 위 6 = 편집 배지가 걸치는 만큼. 없으면 LazyRow가 배지 윗부분을 잘라 낸다(날짜 아래 간격 8은 2 + 6).
+                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 // iOS HStack 기본 정렬(center)에 맞춘다. 트랙 셀은 서로 높이가 같아 영향이 없고,
                 // 셀보다 짧은 See all(72dp)만 카드 높이 기준 가운데로 온다.
@@ -281,6 +284,7 @@ fun HypeCollection(
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Medium,
                                 color = DSColor.brand,
+                                textAlign = TextAlign.Center,
                             )
                         }
                     }
@@ -302,7 +306,7 @@ fun HypeCollection(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Artwork(track.artworkUrl, 44.dp, 12.dp)
-                    Column {
+                    Column(Modifier.weight(1f)) {
                         Text(
                             track.trackName,
                             fontSize = 15.sp,
@@ -475,7 +479,7 @@ private fun ActionRow(
             .fillMaxWidth()
             .clickable(onClick = onClick)
             .padding(horizontal = 20.dp)
-            .height(56.dp),
+            .heightIn(min = 56.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
@@ -570,6 +574,7 @@ private fun CenteredNote(text: String) {
         text,
         style = DSTypography.body,
         color = DSColor.textSecondary,
-        modifier = Modifier.fillMaxWidth().padding(vertical = 60.dp),
+        textAlign = TextAlign.Center,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 60.dp),
     )
 }

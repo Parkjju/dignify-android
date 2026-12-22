@@ -1,5 +1,7 @@
 package com.rta.dignify.feature.picks
 
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.border
 import androidx.compose.foundation.MarqueeSpacing
 import androidx.compose.foundation.basicMarquee
 import com.rta.dignify.core.network.ApiException
@@ -166,20 +168,23 @@ fun PickDetailScreen(
                 PickNavBar(null, onBack)
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     if (gone) Text(stringResource(R.string.pick_gone), style = DSTypography.body, color = DSColor.textOnDarkSecondary)
-                    else if (loadFailed) TextButton(onClick = { reloadTick++ }) {
-                        Text(stringResource(R.string.feed_retry), color = DSColor.pickAccent)
+                    else if (loadFailed) Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(stringResource(R.string.feed_load_failed), style = DSTypography.bodyMedium, color = Color.White)
+                        TextButton(onClick = { reloadTick++ }) {
+                            Text(stringResource(R.string.feed_retry), color = DSColor.pickAccent)
+                        }
                     } else CircularProgressIndicator(color = DSColor.pickAccent)
                 }
             }
             return@Box
         }
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 40.dp)) {
             item { Hero(card, loaded.genres, onBack) }
             item {
                 // 재생 줄: 「전체 재생」 + 🔥 + 공유, 모두 높이 56. 에디터·주간은 🔥 없음.
                 Row(
                     Modifier.padding(horizontal = 20.dp).padding(top = 24.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Row(
                         Modifier
@@ -194,9 +199,10 @@ fun PickDetailScreen(
                         Icon(Icons.Filled.PlayArrow, null, tint = Color.White, modifier = Modifier.size(20.dp))
                         Text(
                             stringResource(R.string.pick_play_all),
+                            maxLines = 1,
                             style = DSTypography.headline,
                             color = Color.White,
-                            modifier = Modifier.padding(start = 6.dp),
+                            modifier = Modifier.padding(start = 8.dp),
                         )
                     }
                     if (card.isUser) {
@@ -221,7 +227,7 @@ fun PickDetailScreen(
                     stringResource(R.string.pick_track_count, tracks?.size ?: card.trackCount),
                     style = DSTypography.title2,
                     color = Color.White,
-                    modifier = Modifier.padding(start = 20.dp, top = 28.dp, bottom = 8.dp),
+                    modifier = Modifier.padding(start = 20.dp, top = 32.dp, bottom = 6.dp),
                 )
             }
             itemsIndexed(tracks.orEmpty(), key = { _, it -> it.trackId }) { index, track ->
@@ -247,7 +253,7 @@ fun PickDetailScreen(
                     PickSectionHeader(
                         title,
                         onSeeAll = if (seeAll) ({ onSeeAll(PickSection.Others(card.kind, card.id, title)) }) else null,
-                        modifier = Modifier.padding(top = 32.dp, bottom = 12.dp),
+                        modifier = Modifier.padding(top = 40.dp, bottom = 14.dp),
                     )
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = 16.dp),
@@ -304,15 +310,22 @@ private fun Hero(card: Api.PickCard, genres: List<String>, onBack: () -> Unit) {
                 modifier = Modifier.padding(horizontal = 20.dp).padding(top = 20.dp),
             )
             Row(
-                Modifier.padding(top = 8.dp),
+                Modifier.padding(horizontal = 20.dp).padding(top = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text(card.authorLabel(), fontSize = 14.sp, color = DSColor.textOnDarkSecondary)
+                Text(
+                    card.authorLabel(),
+                    fontSize = 14.sp,
+                    color = DSColor.textOnDarkSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
                 // 0이면 🔥 부분을 통째로 안 그린다(시안). 에디터·주간은 늘 0.
                 if (card.fireCount > 0) {
                     Box(Modifier.size(3.dp).clip(CircleShape).background(DSColor.textOnDarkTertiary))
-                    Text("${PickReaction.PRIMARY} ${card.fireCount}", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                    Text("${PickReaction.PRIMARY} ${card.fireCount}", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color.White, maxLines = 1)
                 }
             }
             if (genres.isNotEmpty()) {
@@ -324,12 +337,13 @@ private fun Hero(card: Api.PickCard, genres: List<String>, onBack: () -> Unit) {
                     genres.forEach { genre ->
                         Box(
                             Modifier
-                                .height(26.dp)
+                                .heightIn(min = 26.dp)
                                 .clip(CircleShape)
                                 .background(DSColor.fillOnDarkSubtle)
-                                .padding(horizontal = 10.dp),
+                                .border(1.dp, Color.White.copy(alpha = 0.2f), CircleShape)
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
                             contentAlignment = Alignment.Center,
-                        ) { Text(genre, fontSize = 12.sp, color = DSColor.textOnDarkSecondary) }
+                        ) { Text(genre, fontSize = 12.sp, color = Color.White) }
                     }
                 }
             }
@@ -344,14 +358,12 @@ private fun Description(pickId: Long, text: String) {
     var expanded by remember(text) { mutableStateOf(false) }
     var overflows by remember(text) { mutableStateOf(false) }
     Column(
-        Modifier.padding(horizontal = 20.dp).padding(top = 14.dp).animateContentSize(),
-        horizontalAlignment = Alignment.CenterHorizontally,
+        Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 16.dp).animateContentSize(),
     ) {
         Text(
             text,
             style = DSTypography.bodySmall,
             color = DSColor.textOnDarkSecondary,
-            textAlign = TextAlign.Center,
             maxLines = if (expanded) Int.MAX_VALUE else 3,
             overflow = TextOverflow.Ellipsis,
             onTextLayout = { if (!expanded) overflows = it.hasVisualOverflow },
@@ -359,8 +371,8 @@ private fun Description(pickId: Long, text: String) {
         if (overflows && !expanded) {
             Text(
                 stringResource(R.string.pick_more),
-                style = DSTypography.callout,
-                color = DSColor.pickAccent,
+                style = DSTypography.callout.copy(fontWeight = FontWeight.SemiBold),
+                color = Color.White,
                 modifier = Modifier
                     .padding(top = 4.dp)
                     .clip(RoundedCornerShape(8.dp))
@@ -368,7 +380,7 @@ private fun Description(pickId: Long, text: String) {
                         Analytics.capture("pick_description_expanded", mapOf("pick_id" to pickId))
                         expanded = true
                     }
-                    .padding(4.dp),
+                    .padding(vertical = 4.dp),
             )
         }
     }
@@ -399,16 +411,16 @@ private fun TrackRow(
         Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(start = 20.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+            .padding(start = 20.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         AsyncImage(
             model = track.artworkUrl.itunesArtworkUrl(200),
             contentDescription = null,
             contentScale = ContentScale.Crop,
-            modifier = Modifier.size(52.dp).clip(RoundedCornerShape(8.dp)).background(DSColor.pickElevated),
+            modifier = Modifier.size(52.dp).clip(RoundedCornerShape(10.dp)).background(DSColor.pickElevated),
         )
-        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+        Column(Modifier.weight(1f).padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Marquee(track.trackName, DSTypography.bodyMedium.copy(color = Color.White), delayMs, reduceMotion)
             Marquee(
                 track.artistName,

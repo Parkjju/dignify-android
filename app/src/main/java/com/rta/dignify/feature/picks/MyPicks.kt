@@ -11,17 +11,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -71,7 +68,7 @@ fun MyPicksSection(onSeeAll: (List<Api.Pick>, String?) -> Unit) {
         }
     }
 
-    val latest = picks.firstOrNull() ?: return
+    val latest = picks.firstOrNull { !PickEdits.isDeleted(it.pickId) } ?: return
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         // 구분선은 섹션이 자기 위의 것을 갖는다. 픽이 없어 이 블록이 통째로 빠지면 선도 같이
@@ -146,11 +143,9 @@ fun MyPicksScreen(
     onBack: () -> Unit,
     onOpen: (Api.Pick) -> Unit,
 ) {
-    val scope = rememberCoroutineScope()
     var picks by remember { mutableStateOf(initial) }
     var cursor by remember { mutableStateOf(initialCursor) }
     var isPaging by remember { mutableStateOf(false) }
-    var deleteTarget by remember { mutableStateOf<Api.Pick?>(null) }
     var menuTarget by remember { mutableStateOf<Api.Pick?>(null) }
     var editTarget by remember { mutableStateOf<Api.Pick?>(null) }
 
@@ -163,9 +158,28 @@ fun MyPicksScreen(
         }
     }
 
+    // 확인 창 없이 바로 지운다(iOS와 같다).
+    val delete: (Api.Pick) -> Unit = { pick ->
+        Analytics.capture("pick_deleted", mapOf("source" to "profile"))
+        val index = picks.indexOfFirst { it.pickId == pick.pickId }
+        picks = picks.filterNot { it.pickId == pick.pickId }
+        // 마지막 한 장을 지웠으면 볼 게 없다. 빈 목록은 뒤로 가는 것 말고 할 게 없는 화면이다.
+        if (picks.isEmpty()) onBack()
+        // 앱 스코프 — 마지막 픽이면 이 화면이 바로 닫히는데, 요청까지 같이 취소되면 안 지워진다.
+        if (!PickMock.active) Session.appScope.launch {
+            runCatching { Session.api.deletePick(pick.pickId) }
+                .onSuccess { PickEdits.delete(pick.pickId) }
+                .onFailure {
+                    // 실패하면 제자리에 되돌린다 — 안 그러면 서버엔 살아 있는 픽이 화면에서만 사라진다.
+                    picks = picks.toMutableList().also { l -> l.add(index.coerceIn(0, l.size), pick) }
+                }
+        }
+    }
+
     PickCardList(
         title = stringResource(R.string.your_picks),
-        picks = picks,
+        // 픽 탭에서 지운 픽이 남아 있으면 안 된다.
+        picks = picks.filterNot { PickEdits.isDeleted(it.pickId) },
         // 프로필에서 들어오는 화면이라 앱 기본 흰 지면이다(픽 탭만 다크).
         dark = false,
         onBack = onBack,
@@ -197,46 +211,10 @@ fun MyPicksScreen(
         PickMenuSheet(
             isMine = true,
             onDismiss = { menuTarget = null },
-            onDelete = { menuTarget = null; deleteTarget = pick },
+            onDelete = { menuTarget = null; delete(pick) },
             onEdit = { menuTarget = null; editTarget = pick },
         )
     }
 
     editTarget?.let { pick -> PickEditSheet(pick.pickId) { editTarget = null } }
-
-    // 액션시트가 아니라 알럿이다 — 되돌릴 수 없는 동작은 화면 가운데서 한 번 막아야
-    // 손가락이 지나가는 자리에서 끝나지 않는다.
-    deleteTarget?.let { pick ->
-        AlertDialog(
-            onDismissRequest = { deleteTarget = null },
-            title = { Text(stringResource(R.string.pick_delete_title)) },
-            text = { Text(stringResource(R.string.pick_delete_message)) },
-            confirmButton = {
-                TextButton(onClick = {
-                    deleteTarget = null
-                    Analytics.capture("pick_deleted", mapOf("source" to "profile"))
-                    val index = picks.indexOfFirst { it.pickId == pick.pickId }
-                    picks = picks.filterNot { it.pickId == pick.pickId }
-                    // 마지막 한 장을 지웠으면 볼 게 없다. 빈 목록은 뒤로 가는 것 말고 할 게 없는 화면이다.
-                    if (picks.isEmpty()) onBack()
-                    scope.launch {
-                        if (PickMock.active) return@launch
-                        runCatching { Session.api.deletePick(pick.pickId) }.onFailure {
-                            // 실패하면 제자리에 되돌린다 — 안 그러면 서버엔 살아 있는 픽이
-                            // 앱을 다시 켜기 전까지 화면에서만 사라진다.
-                            picks = picks.toMutableList().also { l ->
-                                l.add(index.coerceIn(0, l.size), pick)
-                            }
-                        }
-                    }
-                }) { Text(stringResource(R.string.withdraw_confirm), color = DSColor.destructive) }
-            },
-            dismissButton = {
-                TextButton(onClick = { deleteTarget = null }) {
-                    Text(stringResource(R.string.cancel), color = DSColor.textSecondary)
-                }
-            },
-            containerColor = DSColor.background,
-        )
-    }
 }

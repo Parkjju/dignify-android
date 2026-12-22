@@ -50,8 +50,6 @@
     <string name="night_toast_decline">Dignify의 야간 광고성 정보를 %1$s에 거부했어요</string>
     <string name="night_needs_consent_title">광고성 정보 알림을 먼저 동의해야해요.</string>
     <string name="night_needs_consent_message">광고성 정보 알림 수신을 동의해야 야간 알림을 설정할 수 있어요.</string>
-    <string name="ad_consent_result_accept">귀하가 요청하신 Dignify의 광고성 정보 수신동의가 %1$s에 처리되었습니다.</string>
-    <string name="ad_consent_result_decline">귀하가 요청하신 Dignify의 광고성 정보 수신거부가 %1$s에 처리되었습니다.</string>
     <string name="ad_push_opt_out">수신거부</string>
     <string name="ad_push_opt_out_failed">수신거부를 처리하지 못했어요. 마이 › 알림에서 광고성 알림을 꺼 주세요.</string>
     <string name="new_release_badge">좋아요한 아티스트의 신곡 %1$d/%2$d</string>
@@ -133,19 +131,17 @@
     <string name="see_all">전체 보기</string>
     <string name="see_all_hypes">좋아요 기록 전체 보기</string>
     <string name="hype_history">좋아요 기록</string>
-    <string name="no_hyped_tracks">아직 좋아요한 트랙이 없어요</string>
+    <string name="no_hyped_tracks">아직 좋아요한 곡이 없어요</string>
     <string name="remove_hype">좋아요 취소</string>
     <string name="ok">확인</string>
 
     <string name="pick_new">새 픽</string>
     <string name="pick_empty">아직 픽이 없어요</string>
-    <string name="pick_empty_message">픽 탭에서 좋아하는 곡을 묶어 올릴 수 있어요. 다른 사람이 듣고 🔥로 반응해요.</string>
+    <string name="pick_empty_message">좋아하는 곡을 묶어 첫 픽을 만들어보세요.</string>
     <string name="pick_official">운영자</string>
     <string name="pick_track_count">%1$d곡</string>
     <string name="pick_more_tracks">외 %1$d곡</string>
     <string name="pick_delete">삭제</string>
-    <string name="pick_delete_title">이 픽을 삭제할까요?</string>
-    <string name="pick_title_placeholder">제목 (선택)</string>
     <string name="pick_title_single">%2$s의 %1$s</string>
     <string name="pick_title_many_tracks">%2$s의 %1$s 외 %3$d곡</string>
     <string name="pick_title_many_artists">%1$s 외 %2$d명</string>
@@ -171,14 +167,9 @@
     <string name="artist_request_done">요청 완료</string>
     <string name="no_artist_requests">아직 요청이 없어요</string>
 
-    <string name="time_just_now">방금</string>
-    <string name="time_minutes">%1$d분 전</string>
-    <string name="time_hours">%1$d시간 전</string>
-    <string name="time_days">%1$d일 전</string>
 
     <string name="your_picks">내가 만든 픽</string>
     <string name="pick_count">픽 %1$s개</string>
-    <string name="pick_delete_message">되돌릴 수 없고, 붙은 반응도 같이 사라져요.</string>
 
     <string name="pick_results_for">\"%1$s\" 검색 결과</string>
     <string name="pick_hypes_empty">아직 좋아요한 곡이 없어요. 검색해서 골라보세요.</string>
@@ -186,8 +177,6 @@
     <string name="pick_play_count">재생 %1$d회</string>
 
     <string name="pick_next">다음</string>
-    <string name="pick_title_step">제목</string>
-    <string name="pick_preview">미리보기</string>
     <string name="pick_title_label">제목</string>
     <string name="pick_post">올리기</string>
     <string name="pick_posting">올리는 중\u2026</string>
@@ -275,7 +264,7 @@
     <string name="quiz_a_allover">장르가 아주 뒤죽박죽이다</string>
 
     <string name="likely_your_type">예상 유형</string>
-    <string name="type_locked_remaining">%1$d곡 더 듣고 %2$d개에 좋아요를 누르면 확정돼요.</string>
+    <string name="type_locked_remaining">%1$d곡 더 듣고 %2$d곡에 좋아요를 누르면 확정돼요.</string>
 
     <string name="artist_request_title">아티스트 요청하기</string>
     <string name="artist_request_body">찾는 아티스트가 없나요? 알려주시면 추가를 검토할게요.</string>
@@ -372,7 +361,6 @@
     <string name="settings_guide_open">설정 열기</string>
     <string name="pick_section_match">내 취향과 겹치는 Pick</string>
     <string name="pick_section_latest">새로 올라온 Pick</string>
-    <string name="pick_see_all">전체보기</string>
     <string name="pick_author_official">Dignify</string>
     <string name="pick_weekly_title">%1$s %2$d주차 주간 추천</string>
     <string name="pick_untitled">%1$s의 픽</string>
@@ -401,9 +389,19 @@
     <string name="pick_gone">삭제된 픽이에요</string>
     <string name="connection_lost_title">네트워크 연결이 끊어졌어요</string>
     <string name="connection_lost_message">Wifi 혹은 데이터 연결을 확인해 주세요</string>
-    <string name="report_sent">신고해줘서 고마워요. 확인해볼게요.</string>
+    <string name="report_sent">신고가 접수되었어요.</string>
     <string name="report_failed">신고를 보내지 못했어요. 다시 시도해주세요.</string>
     <string name="whatsnew_140_home">Picks 화면이 새로워졌어요. 위에는 내 취향과 겹치는 픽, 아래에는 새로 올라온 픽이 보여요.</string>
     <string name="whatsnew_140_detail">픽을 누르면 곡 목록부터 보여 드려요. 전체 재생도, 원하는 곡부터 듣기도 할 수 있어요.</string>
     <string name="whatsnew_140_compose">픽을 만들 때 한 줄 소개를 쓰고, 곡 순서를 바꾸고, 내 사진을 커버로 쓸 수 있어요.</string>
+    <string name="whatsnew_140_menu">픽 카드를 길게 누르면 신고·차단이나 픽 수정·삭제를 할 수 있어요.</string>
+    <string name="report_sent_message">빠르게 확인 후 안내드릴게요.</string>
+    <string name="report_detail_title">무슨 일인가요?</string>
+    <string name="report_detail_message">어떤 점이 문제인지 알려주세요. 신고는 전부 읽어요.</string>
+    <string name="report_send">보내기</string>
+    <string name="block_after_report_title">\@%1$s도 차단할까요?</string>
+    <string name="block_after_report_message">닉네임이 부적절하다고 신고하셨네요. 차단하면 이 사람 픽이 전부 안 보여요. 마이페이지에서 되돌릴 수 있어요.</string>
+    <string name="pick_delete_failed">삭제하지 못했어요. 다시 시도해주세요.</string>
+    <string name="pick_make_first">첫 픽 만들기</string>
+    <string name="try_again_later">잠시 후 다시 시도해주세요</string>
 </resources>

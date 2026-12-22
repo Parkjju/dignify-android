@@ -1,5 +1,10 @@
 package com.rta.dignify.feature.mypage
 
+import com.rta.dignify.core.designsystem.DSFitOrScroll
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -407,7 +412,7 @@ private fun GenreChip(label: String, isOn: Boolean, onClick: () -> Unit) {
             color = if (isOn) Color.White else DSColor.textPrimary,
             modifier = Modifier
                 .background(if (isOn) DSColor.textPrimary else DSColor.surface, CircleShape)
-                .height(34.dp)
+                .heightIn(min = 34.dp)
                 .wrapContentHeight(Alignment.CenterVertically)
                 .padding(horizontal = 14.dp),
         )
@@ -561,7 +566,9 @@ private fun SeedRow(track: Api.HypeItem, selected: Boolean, disabled: Boolean, o
 private fun LimitNotice(onConfirm: () -> Unit) {
     Column(
         Modifier
-            .width(300.dp)
+            .safeDrawingPadding()
+            .padding(20.dp)
+            .widthIn(max = 300.dp)
             .shadow(24.dp, RoundedCornerShape(DSRadius.large))
             .background(DSColor.background, RoundedCornerShape(DSRadius.large))
             // 카드를 눌렀을 때 딤으로 새어 닫히지 않도록 히트테스트를 먹는다.
@@ -570,6 +577,7 @@ private fun LimitNotice(onConfirm: () -> Unit) {
                 indication = null,
                 onClick = {},
             )
+            .verticalScroll(rememberScrollState())
             .padding(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -590,7 +598,7 @@ private fun LimitNotice(onConfirm: () -> Unit) {
         Box(
             Modifier
                 .fillMaxWidth()
-                .height(48.dp)
+                .heightIn(min = 48.dp)
                 .clip(RoundedCornerShape(DSRadius.medium))
                 .background(DSColor.brand)
                 .clickable(onClick = onConfirm),
@@ -609,11 +617,7 @@ private fun LimitNotice(onConfirm: () -> Unit) {
 /** 디자인 EmptyState. 좋아요 0개 — 왜 비었는지와 다음 할 일. 불러오기 실패엔 쓰지 않는다. */
 @Composable
 private fun EmptyLikes(onFindTracks: () -> Unit) {
-    Column(
-        Modifier.fillMaxSize().padding(horizontal = 32.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
+    DSFitOrScroll(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 32.dp, vertical = 24.dp)) {
         Box(
             Modifier.size(56.dp).background(DSColor.brandLight, CircleShape),
             contentAlignment = Alignment.Center,
@@ -638,7 +642,7 @@ private fun EmptyLikes(onFindTracks: () -> Unit) {
         // Button `small`: 높이 40, 좌우 20, radius.medium, 14 semibold.
         Box(
             Modifier
-                .height(40.dp)
+                .heightIn(min = 40.dp)
                 .clip(RoundedCornerShape(DSRadius.medium))
                 .background(DSColor.brand)
                 .clickable(onClick = onFindTracks)

@@ -1,5 +1,8 @@
 package com.rta.dignify.core.designsystem
 
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.LineBreak
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.slideInVertically
@@ -41,8 +44,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.fillMaxSize
@@ -117,18 +118,25 @@ object DSColor {
     val fillOnDarkSubtle = Color.White.copy(alpha = 0.07f)
 }
 
+/**
+ * 줄은 어절 단위로만 끊는다. 안드로이드 기본값은 한글을 글자 단위로 끊어 「가까\n운」처럼 갈라진다(iOS는 어절).
+ * API 33 미만은 이 값을 무시한다.
+ */
+val DSLineBreak = LineBreak.Simple.copy(wordBreak = LineBreak.WordBreak.Phrase)
+
 /** iOS `DSTypography.swift` 1:1. SwiftUI의 `.system`은 Compose 기본 폰트에 대응한다. */
 object DSTypography {
-    val display = TextStyle(fontSize = 40.sp, fontWeight = FontWeight.Bold)
-    val title1 = TextStyle(fontSize = 24.sp, fontWeight = FontWeight.Bold)
-    val title2 = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.Bold)
-    val headline = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-    val body = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Normal)
-    val bodyMedium = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Medium)
-    val bodySmall = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Normal)
-    val callout = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Medium)
-    val caption = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Normal)
-    val micro = TextStyle(fontSize = 10.5f.sp, fontWeight = FontWeight.Normal)
+    private val base = TextStyle(lineBreak = DSLineBreak)
+    val display = base.copy(fontSize = 40.sp, fontWeight = FontWeight.Bold)
+    val title1 = base.copy(fontSize = 24.sp, fontWeight = FontWeight.Bold)
+    val title2 = base.copy(fontSize = 18.sp, fontWeight = FontWeight.Bold)
+    val headline = base.copy(fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+    val body = base.copy(fontSize = 15.sp, fontWeight = FontWeight.Normal)
+    val bodyMedium = base.copy(fontSize = 15.sp, fontWeight = FontWeight.Medium)
+    val bodySmall = base.copy(fontSize = 14.sp, fontWeight = FontWeight.Normal)
+    val callout = base.copy(fontSize = 14.sp, fontWeight = FontWeight.Medium)
+    val caption = base.copy(fontSize = 12.sp, fontWeight = FontWeight.Normal)
+    val micro = base.copy(fontSize = 10.5f.sp, fontWeight = FontWeight.Normal)
 
     val title = title1
 }
@@ -167,8 +175,8 @@ fun DSGenreChip(
             .background(if (isSelected) DSColor.brand else DSColor.background)
             .border(1.dp, border, CircleShape)
             .clickable(enabled = !isDisabled, onClick = onClick)
-            .padding(horizontal = 16.dp)
-            .height(36.dp),
+            .heightIn(min = 36.dp)
+            .padding(horizontal = 16.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(title, color = foreground, fontSize = 14.sp, fontWeight = FontWeight.Medium)
@@ -193,7 +201,7 @@ fun DSFitOrScroll(
     horizontalAlignment: Alignment.Horizontal = Alignment.CenterHorizontally,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    BoxWithConstraints(modifier) {
+    BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
         Column(
             Modifier
                 .verticalScroll(rememberScrollState())
@@ -239,6 +247,8 @@ fun PrimaryButton(
                 label,
                 style = DSTypography.headline,
                 color = if (enabled) Color.White else DSColor.textTertiary,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(horizontal = 16.dp),
             )
         }
     }
@@ -272,8 +282,14 @@ fun ScreenScaffold(
                     tint = DSColor.textPrimary,
                 )
             }
-            Text(title, style = DSTypography.title2, color = DSColor.textPrimary)
-            Spacer(Modifier.weight(1f))
+            Text(
+                title,
+                style = DSTypography.title2,
+                color = DSColor.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
             trailing()
         }
         Column(if (scrollable) Modifier.verticalScroll(rememberScrollState()) else Modifier.weight(1f)) {
@@ -355,8 +371,8 @@ fun DSSearchBar(
             .clip(RoundedCornerShape(DSRadius.medium))
             .background(DSColor.surface)
             .border(1.dp, DSColor.borderLight, RoundedCornerShape(DSRadius.medium))
-            .padding(horizontal = 14.dp)
-            .height(40.dp),
+            .heightIn(min = 40.dp)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -383,7 +399,13 @@ fun DSSearchBar(
             modifier = Modifier.weight(1f),
             decorationBox = { inner ->
                 if (text.isEmpty()) {
-                    Text(placeholder, color = DSColor.textTertiary, fontSize = 14.sp)
+                    Text(
+                        placeholder,
+                        color = DSColor.textTertiary,
+                        fontSize = 14.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
                 inner()
             },

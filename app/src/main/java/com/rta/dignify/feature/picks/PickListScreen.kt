@@ -1,5 +1,19 @@
 package com.rta.dignify.feature.picks
 
+import com.rta.dignify.core.designsystem.DSFitOrScroll
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ColumnScope
+import android.text.format.DateUtils
 import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -28,20 +42,14 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Verified
-import androidx.compose.material.icons.outlined.Block
-import androidx.compose.material.icons.outlined.Flag
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -50,7 +58,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -97,7 +104,6 @@ import com.rta.dignify.core.share.shareBitmap
 import androidx.compose.ui.graphics.ImageBitmap
 import kotlinx.coroutines.launch
 import java.time.Instant
-import java.time.temporal.ChronoUnit
 
 /**
  * 픽 지면. iOS `PickListView` 이식. 남이 고른 곡 묶음이 최신순으로 깔리고, 카드를 누르면
@@ -181,11 +187,12 @@ fun PickListScreen(
                 CircularProgressIndicator(color = DSColor.pickAccent)
             }
 
+            // 탭바 위 영역의 가운데. 안 빼면 글꼴을 키운 짧은 화면에서 버튼이 탭바 뒤로 들어간다.
             match.isEmpty() && latest.isEmpty() -> EmptyPicks(
                 failed = loadFailed,
                 onRetry = { scope.launch { load() } },
                 onCompose = { if (Session.requireAccount("pick_create")) showCompose = true },
-                modifier = Modifier.align(Alignment.Center),
+                modifier = Modifier.fillMaxSize().statusBarsPadding().padding(bottom = bottomInset),
             )
 
             // 당겨서 새로고침. 목록이 이미 차 있으면 위 스피너 분기로 안 가므로 같은 플래그가 새로고침 표시가 된다.
@@ -201,7 +208,7 @@ fun PickListScreen(
                                 PickSectionHeader(
                                     stringResource(R.string.pick_section_match),
                                     onSeeAll = { onSeeAll(PickSection.Match) },
-                                    modifier = Modifier.padding(bottom = 12.dp),
+                                    modifier = Modifier.padding(bottom = 14.dp),
                                 )
                             }
                             item {
@@ -221,7 +228,7 @@ fun PickListScreen(
                                 PickSectionHeader(
                                     stringResource(R.string.pick_section_latest),
                                     onSeeAll = { onSeeAll(PickSection.Latest) },
-                                    modifier = Modifier.padding(bottom = 12.dp),
+                                    modifier = Modifier.padding(bottom = 14.dp),
                                 )
                             }
                             itemsIndexed(latest, key = { _, it -> it.listKey }) { index, card ->
@@ -298,7 +305,7 @@ fun PickCard(
     onOpen: () -> Unit,
     /** null이면 반응 버블이 **표시 전용**이 된다(내 픽 목록 — 할 수 있는 건 조회와 삭제뿐). */
     onReact: (() -> Unit)?,
-    /** 카드 길게 누르기(0.5초). 1.4.0에서 `···` 버튼을 대신한다. */
+    /** `···` 버튼과 카드 길게 누르기(0.5초). */
     onMenu: () -> Unit,
     /** null이면 공유 버튼을 숨긴다(프리뷰 카드). */
     onShare: (() -> Unit)? = null,
@@ -324,30 +331,42 @@ fun PickCard(
         // 작성자가 맨 위 한 줄. 아바타 원은 iOS에서 뺐다 — 대부분이 digger_ 자동 닉네임이라
         // 모든 카드에 같은 글자가 찍혀 구분이 아니라 반복만 만들었다.
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            // weight를 주지 않는다 — 주면 남는 폭을 전부 먹으려다 짧은 닉네임까지 잘린다.
-            // iOS도 닉네임만 lineLimit(1)이고, 시간은 fixedSize라 절대 안 잘린다.
-            Text(
-                "@${pick.nickname}",
-                fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = Color.White,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (pick.isOfficial) {
-                Icon(
-                    Icons.Filled.Verified,
-                    contentDescription = stringResource(R.string.pick_official),
-                    tint = DSColor.pickAccent,
-                    modifier = Modifier.size(13.dp),
+            Row(
+                Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                // 시간·메뉴가 제 폭을 먼저 갖고 닉네임이 나머지에서 줄어든다(iOS도 시간은 fixedSize).
+                Text(
+                    "@${pick.nickname}",
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (pick.isOfficial) {
+                    Icon(
+                        Icons.Filled.Verified,
+                        contentDescription = stringResource(R.string.pick_official),
+                        tint = DSColor.pickAccent,
+                        modifier = Modifier.size(13.dp),
+                    )
+                }
+                Text("·", fontSize = 13.sp, color = Color.White.copy(alpha = 0.3f))
+                Text(
+                    relativeTime(pick.createdAt),
+                    fontSize = 13.sp,
+                    color = Color.White.copy(alpha = 0.45f),
+                    maxLines = 1,
                 )
             }
-            Text("·", fontSize = 13.sp, color = Color.White.copy(alpha = 0.3f))
-            Text(
-                relativeTime(pick.createdAt),
-                fontSize = 13.sp,
-                color = Color.White.copy(alpha = 0.45f),
-                maxLines = 1,
+            Icon(
+                Icons.Filled.MoreHoriz,
+                contentDescription = stringResource(R.string.pick_more),
+                tint = Color.White.copy(alpha = 0.55f),
+                modifier = Modifier.clip(CircleShape).clickable(onClick = onMenu).padding(4.dp).size(20.dp),
             )
         }
 
@@ -385,9 +404,9 @@ fun PickCard(
         // 반응·곡 수는 왼쪽. 버블이 배경을 갖는 덕에 이모지가 지면에 겉돌지 않는다.
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val mine = pick.myReaction == PickReaction.PRIMARY
-            // 목록엔 숫자를 안 적는다(1.4.0 — 숫자는 상세에서만).
+            val count = pick.reactions[PickReaction.PRIMARY] ?: 0
             Bubble(
-                text = PickReaction.PRIMARY,
+                text = if (count > 0) "${PickReaction.PRIMARY} $count" else PickReaction.PRIMARY,
                 highlighted = mine,
                 onClick = onReact,
             )
@@ -409,6 +428,7 @@ fun PickCard(
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
                     color = Color.White.copy(alpha = 0.45f),
+                    maxLines = 1,
                 )
             }
             // 재생 수도 같은 규칙(알약 없음). **PLAY_COUNT_FLOOR 미만이면 아예 안 그린다** —
@@ -432,6 +452,8 @@ fun PickCard(
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium,
                         color = Color.White.copy(alpha = 0.45f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -468,9 +490,10 @@ private fun Bubble(
 ) {
     Text(
         text,
-        fontSize = 13.sp,
-        fontWeight = FontWeight.Medium,
-        color = if (highlighted) Color.White else Color.White.copy(alpha = 0.7f),
+        fontSize = 14.sp,
+        fontWeight = FontWeight.SemiBold,
+        maxLines = 1,
+        color = if (highlighted) Color.White else Color.White.copy(alpha = 0.8f),
         modifier = modifier
             .clip(CircleShape)
             .background(if (highlighted) DSColor.brand else DSColor.pickElevated)
@@ -547,7 +570,7 @@ private fun ComposeButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
             .clip(CircleShape)
             .background(DSColor.brand)
             .clickable(onClick = onClick)
-            .height(48.dp)
+            .heightIn(min = 48.dp)
             .padding(horizontal = 20.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -569,146 +592,214 @@ private fun EmptyPicks(
     onCompose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(
-        modifier.padding(horizontal = 40.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
+    DSFitOrScroll(modifier, contentPadding = PaddingValues(horizontal = 32.dp, vertical = 24.dp)) {
+        if (!failed) Box(
+            Modifier
+                .padding(bottom = 20.dp)
+                .size(72.dp)
+                .clip(RoundedCornerShape(24.dp))
+                .background(DSColor.pickSurface),
+            contentAlignment = Alignment.Center,
+        ) { Text("🎵", fontSize = 32.sp) }
         Text(
             stringResource(if (failed) R.string.feed_load_failed else R.string.pick_empty),
-            style = DSTypography.title2,
+            fontSize = 17.sp,
+            fontWeight = FontWeight.Bold,
             color = Color.White,
+            textAlign = TextAlign.Center,
         )
-        if (failed) {
-            TextButton(onClick = onRetry) {
-                Text(stringResource(R.string.feed_retry), color = DSColor.pickAccent)
-            }
-        } else {
+        Text(
+            stringResource(if (failed) R.string.try_again_later else R.string.pick_empty_message),
+            fontSize = 14.sp,
+            color = Color.White.copy(alpha = 0.6f),
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = 8.dp, bottom = 24.dp),
+        )
+        Box(
+            Modifier
+                .clip(RoundedCornerShape(DSRadius.medium))
+                .background(if (failed) DSColor.fillOnDarkSubtle else DSColor.brand)
+                .clickable(onClick = if (failed) onRetry else onCompose)
+                .heightIn(min = 48.dp)
+                .padding(horizontal = 24.dp),
+            contentAlignment = Alignment.Center,
+        ) {
             Text(
-                stringResource(R.string.pick_empty_message),
-                style = DSTypography.body,
-                color = Color.White.copy(alpha = 0.6f),
-                modifier = Modifier.padding(bottom = 8.dp),
+                stringResource(if (failed) R.string.feed_retry else R.string.pick_make_first),
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = Color.White,
             )
-            ComposeButton(onClick = onCompose)
         }
     }
 }
 
+/** 픽 메뉴·신고 시트의 껍데기. 픽 지면이 다크라 시트도 다크다(iOS `PickMenuSheet`). */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PickSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = DSColor.pickElevated,
+        dragHandle = { BottomSheetDefaults.DragHandle(color = Color.White.copy(alpha = 0.3f)) },
+    ) {
+        Column(
+            Modifier.imePadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(bottom = 24.dp),
+            content = content,
+        )
+    }
+}
+
+@Composable
+private fun SheetRow(label: String, destructive: Boolean = false, onClick: () -> Unit) {
+    Text(
+        label,
+        fontSize = 17.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = if (destructive) DSColor.destructive else Color.White,
+        // 한 줄로 자르면 "@긴닉네임 차단"에서 뒤의 "차단"이 사라진다.
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .heightIn(min = 60.dp)
+            .wrapContentHeight()
+            .padding(horizontal = 32.dp),
+    )
+}
+
+@Composable
+private fun SheetDivider() =
+    HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = Color.White.copy(alpha = 0.08f))
+
+@Composable
+private fun SheetCancel(onClick: () -> Unit) {
+    Box(
+        Modifier
+            .padding(start = 16.dp, end = 16.dp, top = 16.dp)
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(DSRadius.medium))
+            .background(Color.White.copy(alpha = 0.08f))
+            .clickable(onClick = onClick)
+            .heightIn(min = 56.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(stringResource(R.string.cancel), fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+    }
+}
+
 /**
- * 픽 `···`. 픽 탭과 프로필의 내 픽 목록이 **같은 시트를 쓴다** — 내 픽에 할 수 있는 일이
+ * 픽 메뉴. 픽 탭과 프로필의 내 픽 목록이 **같은 시트를 쓴다** — 내 픽에 할 수 있는 일이
  * 두 화면에서 갈리면 어느 쪽이 맞는지 알 수 없다.
  *
- * @param onEdit null이면 「픽 수정」 행이 빠진다(남의 픽).
+ * 내 픽 = 수정·삭제, 남의 픽 = 신고·차단.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun PickMenuSheet(
     isMine: Boolean,
     onDismiss: () -> Unit,
     onDelete: () -> Unit,
-    onEdit: (() -> Unit)? = null,
-    onReport: (() -> Unit)? = null,
-    onBlock: (() -> Unit)? = null,
+    onEdit: () -> Unit,
+    nickname: String = "",
+    onReport: () -> Unit = {},
+    onBlock: () -> Unit = {},
 ) {
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = DSColor.background) {
-        Column(Modifier.navigationBarsPadding()) {
-            // 내 픽엔 신고·차단이 없다(자기 자신을 신고할 일이 없다). 남의 픽엔 삭제가 없다.
-            // `onReport == null`도 같이 본다 — 내 픽 목록에서 연 시트는 서버가 isMine을
-            // 안 채워 보내도 비어 있으면 안 된다.
-            if (isMine || onReport == null) {
-                if (onEdit != null) {
-                    MenuRow(Icons.Filled.Edit, stringResource(R.string.pick_edit), false, onEdit)
-                    HorizontalDivider(Modifier.padding(start = 20.dp), color = DSColor.borderLight)
-                }
-                MenuRow(Icons.Filled.Delete, stringResource(R.string.pick_delete), true, onDelete)
-            } else if (onReport != null && onBlock != null) {
-                MenuRow(Icons.Outlined.Flag, stringResource(R.string.report), false, onReport)
-                HorizontalDivider(Modifier.padding(start = 20.dp), color = DSColor.borderLight)
-                MenuRow(Icons.Outlined.Block, stringResource(R.string.block), true, onBlock)
-            }
+    PickSheet(onDismiss) {
+        if (isMine) {
+            SheetRow(stringResource(R.string.pick_edit), onClick = onEdit)
+            SheetDivider()
+            SheetRow(stringResource(R.string.pick_delete), destructive = true, onClick = onDelete)
+        } else {
+            SheetRow(stringResource(R.string.report), onClick = onReport)
+            SheetDivider()
+            SheetRow(stringResource(R.string.block_user, nickname), destructive = true, onClick = onBlock)
         }
+        SheetCancel(onDismiss)
     }
 }
 
-@Composable
-private fun MenuRow(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    label: String,
-    destructive: Boolean,
-    onClick: () -> Unit,
-) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 20.dp)
-            .height(56.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        val tint = if (destructive) DSColor.destructive else DSColor.textPrimary
-        Icon(icon, null, tint = tint, modifier = Modifier.width(24.dp))
-        Text(label, fontSize = 16.sp, color = tint)
-    }
-}
-
-/** 신고 사유는 서버 enum 그대로: NICKNAME / CONTENT / OTHER. */
-@OptIn(ExperimentalMaterial3Api::class)
+/** 신고 사유는 서버 enum 그대로: NICKNAME / CONTENT / OTHER. 기타는 같은 시트에서 사유를 받는다. */
 @Composable
 internal fun ReportSheet(
     onDismiss: () -> Unit,
     onSubmit: (reason: String, detail: String?) -> Unit,
 ) {
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = DSColor.background) {
-        Column(Modifier.navigationBarsPadding().padding(bottom = 16.dp)) {
-            // iOS 사유 시트엔 제목이 없다 — 세 줄이 전부 "신고 사유"라 제목이 같은 말을 반복한다.
-            // 기타는 사유를 못 받으면 운영자가 판단할 근거가 없다. 그 자리에서 입력을 연다.
-            var detail by remember { mutableStateOf<String?>(null) }
-            listOf(
-                "NICKNAME" to R.string.report_reason_nickname,
-                "CONTENT" to R.string.report_reason_content,
-                "OTHER" to R.string.report_reason_other,
-            ).forEach { (reason, label) ->
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            if (reason == "OTHER") detail = "" else onSubmit(reason, null)
-                        }
-                        .padding(horizontal = 20.dp)
-                        .height(52.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(stringResource(label), fontSize = 16.sp, color = DSColor.textPrimary)
-                }
-            }
-
-            detail?.let { current ->
-                ReportDetailDialog(
-                    text = current,
-                    onTextChange = { detail = it },
-                    onDismiss = { detail = null },
-                    onSubmit = { onSubmit("OTHER", it) },
-                )
-            }
+    var writing by remember { mutableStateOf(false) }
+    PickSheet(onDismiss) {
+        if (writing) {
+            ReportDetailForm { onSubmit("OTHER", it) }
+        } else {
+            SheetRow(stringResource(R.string.report_reason_nickname)) { onSubmit("NICKNAME", null) }
+            SheetDivider()
+            SheetRow(stringResource(R.string.report_reason_content)) { onSubmit("CONTENT", null) }
+            SheetDivider()
+            SheetRow(stringResource(R.string.report_reason_other)) { writing = true }
+            SheetCancel(onDismiss)
         }
     }
 }
 
-/** "3분 전" 같은 상대 시각. 서버는 ISO-8601로 준다. */
+/**
+ * 기타 사유 입력. 서버 `ReportCreate.detail`이 `@Size(max = 200)`이라 같은 상한을 건다.
+ * 비우면 못 보낸다 — 기타를 고르고 아무 말도 안 쓰면 운영자가 볼 게 없다.
+ */
 @Composable
-private fun relativeTime(raw: String): String {
-    val then = runCatching { Instant.parse(raw) }.getOrNull() ?: return ""
-    val minutes = ChronoUnit.MINUTES.between(then, Instant.now()).coerceAtLeast(0)
-    return when {
-        minutes < 1 -> stringResource(R.string.time_just_now)
-        minutes < 60 -> stringResource(R.string.time_minutes, minutes)
-        minutes < 60 * 24 -> stringResource(R.string.time_hours, minutes / 60)
-        else -> stringResource(R.string.time_days, minutes / (60 * 24))
+private fun ReportDetailForm(onSubmit: (String) -> Unit) {
+    var text by remember { mutableStateOf("") }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    Column(Modifier.padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Text(stringResource(R.string.report_detail_title), style = DSTypography.title2, color = Color.White)
+        Text(
+            stringResource(R.string.report_detail_message),
+            style = DSTypography.body,
+            color = Color.White.copy(alpha = 0.5f),
+        )
+        BasicTextField(
+            value = text,
+            onValueChange = { text = it.take(200) },
+            textStyle = DSTypography.body.copy(color = Color.White),
+            cursorBrush = SolidColor(DSColor.pickAccent),
+            minLines = 2,
+            maxLines = 4,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(Color.White.copy(alpha = 0.08f))
+                .padding(horizontal = 14.dp, vertical = 12.dp)
+                .focusRequester(focus),
+            decorationBox = { inner ->
+                if (text.isEmpty()) {
+                    Text(
+                        stringResource(R.string.report_detail_hint),
+                        style = DSTypography.body,
+                        color = Color.White.copy(alpha = 0.35f),
+                    )
+                }
+                inner()
+            },
+        )
+        val canSend = text.isNotBlank()
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(DSColor.pickAccent.copy(alpha = if (canSend) 1f else 0.35f))
+                .clickable(enabled = canSend) { onSubmit(text.trim()) }
+                .heightIn(min = 48.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(stringResource(R.string.report_send), style = DSTypography.bodyMedium, color = DSColor.pickBackground)
+        }
     }
 }
 
+/** "3분 전" 같은 상대 시각. 서버는 ISO-8601로 준다. 문구는 시스템 것(iOS도 시스템 포맷터다). */
+private fun relativeTime(raw: String): String {
+    val then = runCatching { Instant.parse(raw).toEpochMilli() }.getOrNull() ?: return ""
+    val now = System.currentTimeMillis()
+    return DateUtils.getRelativeTimeSpanString(minOf(then, now), now, DateUtils.MINUTE_IN_MILLIS).toString()
+}
 
 /**
  * 상단바 + 카드 목록. 픽 탭의 목록과 "내가 만든 픽" 화면이 **같은 카드**를 쓴다 —
@@ -736,7 +827,7 @@ fun PickCardList(
             IconButton(onClick = onBack) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = fg)
             }
-            Text(title, style = DSTypography.title2, color = fg)
+            Text(title, style = DSTypography.title2, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         LazyColumn(
             contentPadding = PaddingValues(vertical = 16.dp),
@@ -757,67 +848,6 @@ fun PickCardList(
     }
 }
 
-
-/**
- * 기타 사유 입력. 서버 `ReportCreate.detail`이 `@Size(max = 200)`이라 같은 상한을 건다.
- * 비워도 보낼 수 있게 두지 않는다 — 기타를 고르고 아무 말도 안 쓰면 운영자가 볼 게 없다.
- */
-@Composable
-private fun ReportDetailDialog(
-    text: String,
-    onTextChange: (String) -> Unit,
-    onDismiss: () -> Unit,
-    onSubmit: (String) -> Unit,
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.report_reason_other)) },
-        text = {
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(DSColor.surface)
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-            ) {
-                BasicTextField(
-                    value = text,
-                    onValueChange = { if (it.length <= 200) onTextChange(it) },
-                    textStyle = TextStyle(fontSize = 15.sp, color = DSColor.textPrimary),
-                    cursorBrush = SolidColor(DSColor.brand),
-                    modifier = Modifier.fillMaxWidth(),
-                    decorationBox = { inner ->
-                        if (text.isEmpty()) {
-                            Text(
-                                stringResource(R.string.report_detail_hint),
-                                fontSize = 15.sp,
-                                color = DSColor.textTertiary,
-                            )
-                        }
-                        inner()
-                    },
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = { onSubmit(text.trim()) },
-                enabled = text.isNotBlank(),
-            ) {
-                Text(
-                    stringResource(R.string.report),
-                    color = if (text.isBlank()) DSColor.textTertiary else DSColor.destructive,
-                )
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.cancel), color = DSColor.textSecondary)
-            }
-        },
-        containerColor = DSColor.background,
-    )
-}
 
 /**
  * 픽 공유 카드를 그려 공유 창을 연다. 목록과 상세가 같이 쓴다.

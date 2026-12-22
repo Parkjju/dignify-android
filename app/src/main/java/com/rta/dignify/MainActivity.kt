@@ -1,5 +1,17 @@
 package com.rta.dignify
 
+import com.rta.dignify.core.designsystem.DSLineBreak
+import com.rta.dignify.core.designsystem.DSFitOrScroll
+import androidx.core.view.WindowCompat
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.PaddingValues
+import android.content.res.Configuration
+import android.app.Activity
+import android.content.Context
 import com.rta.dignify.feature.picks.PickLink
 import android.content.Intent
 import android.os.Bundle
@@ -122,6 +134,17 @@ import androidx.compose.ui.platform.LocalContext
  * when 하나로 끝난다 — 픽·마이페이지가 생겨서 탭이 필요해지면 그때 iOS `MainTabView`처럼 늘린다.
  */
 class MainActivity : ComponentActivity() {
+    /**
+     * 큰 글꼴·좁은 화면에서 레이아웃이 깨지지 않게 화면 배율을 [displayScale]로 묶는다.
+     * 화면마다 막지 않고 액티비티에서 하는 이유: 다이얼로그·바텀시트·팝업까지 전부 이 컨텍스트의 배율을 쓴다.
+     */
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(newBase)
+        val system = newBase.resources.configuration
+        val (font, density) = displayScale(system.fontScale, system.densityDpi, system.screenWidthDp)
+        applyOverrideConfiguration(Configuration().apply { fontScale = font; densityDpi = density })
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // 세션보다 먼저 — 로그인 복원이 곧바로 signed_in을 쏜다.
@@ -189,8 +212,42 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+/** 디자인 기준 폭. 시중 안드로이드 폰의 가장 흔한 최소 폭이다. */
+private const val MIN_WIDTH_DP = 360
+
+/**
+ * 시스템 글꼴 배율·dpi → 앱이 쓸 값. 글꼴은 1.3배까지(iOS는 고정 크기라 아예 안 커진다),
+ * 폭이 360dp보다 좁으면(「화면 크기」를 키운 기기·소형 기기) 360dp가 되도록 통째로 줄인다. 줄이는 건 0.8배까지 —
+ * 분할 화면처럼 아주 좁을 때 글자가 못 읽게 작아지는 걸 막는다.
+ */
+internal fun displayScale(fontScale: Float, densityDpi: Int, screenWidthDp: Int): Pair<Float, Int> {
+    val shrink = if (screenWidthDp in 1 until MIN_WIDTH_DP) (screenWidthDp / MIN_WIDTH_DP.toFloat()).coerceAtLeast(0.8f) else 1f
+    return fontScale.coerceAtMost(1.3f) to (densityDpi * shrink).toInt()
+}
+
+/**
+ * 상태바·내비바 아이콘 색을 지면에 맞춘다. 기본값은 시스템 다크 모드를 따라가서, 라이트 모드 기기의
+ * 검은 피드 위에 검은 아이콘이, 다크 모드 기기의 흰 마이페이지 위에 흰 아이콘이 떴다.
+ */
 @Composable
-private fun DignifyApp() {
+private fun SystemBarIcons(darkGround: Boolean) {
+    val view = LocalView.current
+    val window = (LocalContext.current as? Activity)?.window ?: return
+    SideEffect {
+        WindowCompat.getInsetsController(window, view).apply {
+            isAppearanceLightStatusBars = !darkGround
+            isAppearanceLightNavigationBars = !darkGround
+        }
+    }
+}
+
+@Composable
+private fun DignifyApp() = CompositionLocalProvider(
+    // 스타일을 안 준 Text도 어절 단위로 줄을 끊는다(DSLineBreak).
+    LocalTextStyle provides LocalTextStyle.current.copy(lineBreak = DSLineBreak),
+) {
+    val inTabs = (Session.state == AuthState.GUEST || Session.state == AuthState.SIGNED_IN) && !OnboardingMock.forcing
+    if (!inTabs) SystemBarIcons(darkGround = false)
     // 넓은 화면에서 지면을 폰 폭으로 묶어 가운데 세운다.
     //
     // **폰에서는 아무것도 안 바뀐다** — 폰은 이 상한보다 좁아서 제한이 걸릴 일이 없다.
@@ -354,6 +411,8 @@ private fun MainTabs() {
         pickStack = listOf(PickRoute.Detail(link.kind, link.id, "link", null))
         tab = AppTab.PICKS
     }
+
+    SystemBarIcons(darkGround = tab != AppTab.MY && !Session.pendingSignIn && Session.buildingFeedFrom == null)
 
     Box(Modifier.fillMaxSize()) {
         when (tab) {
@@ -644,19 +703,16 @@ private fun SignInGate() {
 /** iOS `GuestSignInPromptView` 이식. */
 @Composable
 private fun GuestSignInPrompt() {
-    Column(
-        Modifier
-            .fillMaxSize()
-            .background(DSColor.background)
-            .padding(horizontal = 40.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally,
+    DSFitOrScroll(
+        Modifier.fillMaxSize().background(DSColor.background).statusBarsPadding(),
+        contentPadding = PaddingValues(horizontal = 40.dp, vertical = 24.dp),
     ) {
         DSBrandMark(size = 56.dp)
         Text(
             stringResource(R.string.guest_prompt_title),
             style = DSTypography.title2,
             color = DSColor.textPrimary,
+            textAlign = TextAlign.Center,
             modifier = Modifier.padding(top = 16.dp),
         )
         Text(
@@ -673,7 +729,7 @@ private fun GuestSignInPrompt() {
             modifier = Modifier
                 .padding(top = 24.dp)
                 .fillMaxWidth()
-                .height(52.dp),
+                .heightIn(min = 52.dp),
         ) {
             Text(stringResource(R.string.guest_prompt_action), style = DSTypography.headline, color = Color.White)
         }
@@ -728,7 +784,7 @@ private fun TabItem(
         verticalArrangement = Arrangement.Center,
     ) {
         Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
-        Text(stringResource(labelRes), color = tint, style = DSTypography.micro)
+        Text(stringResource(labelRes), color = tint, style = DSTypography.micro, maxLines = 1)
     }
 }
 

@@ -1,5 +1,6 @@
 package com.rta.dignify.feature.onboarding
 
+import androidx.compose.foundation.layout.heightIn
 import android.util.Log
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -13,7 +14,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -58,7 +58,6 @@ import com.rta.dignify.R
 import com.rta.dignify.core.analytics.Analytics
 import com.rta.dignify.core.auth.Session
 import com.rta.dignify.core.designsystem.DSColor
-import com.rta.dignify.core.designsystem.DSRadius
 import com.rta.dignify.core.designsystem.DSSearchBar
 import com.rta.dignify.core.designsystem.DSTypography
 import com.rta.dignify.core.designsystem.dismissKeyboardOnTap
@@ -225,7 +224,7 @@ fun SeedPoolPickerScreen(
             .navigationBarsPadding(),
     ) {
         Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 16.dp)) {
-            Row(Modifier.fillMaxWidth().height(44.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
                 Spacer(Modifier.weight(1f))
                 // 아무것도 안 고르고 나갈 길. 없으면 취향에 맞는 곡이 하나도 없는 유저가 갇힌다.
                 Text(
@@ -339,7 +338,7 @@ fun SeedPoolPickerScreen(
                 LazyVerticalGrid(
                     state = gridState,
                     columns = GridCells.Fixed(3),
-                    contentPadding = PaddingValues(horizontal = 24.dp, vertical = 0.dp),
+                    contentPadding = PaddingValues(start = 24.dp, end = 24.dp, bottom = 24.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
@@ -459,13 +458,13 @@ private fun SeedCell(
             Box(
                 Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = if (isPlaying) 0.45f else 0.22f)),
+                    .background(Color.Black.copy(alpha = if (isPlaying) 0.45f else if (locked) 0f else 0.22f)),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                     contentDescription = null,
-                    tint = Color.White.copy(alpha = if (isPlaying) 1f else 0.85f),
+                    tint = if (locked && !isPlaying) DSColor.textTertiary else Color.White.copy(alpha = if (isPlaying) 1f else 0.85f),
                     modifier = Modifier.size(24.dp),
                 )
             }

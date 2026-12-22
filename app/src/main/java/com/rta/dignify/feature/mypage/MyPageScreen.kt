@@ -1,5 +1,7 @@
 package com.rta.dignify.feature.mypage
 
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.layout.heightIn
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -11,7 +13,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -47,7 +48,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -250,7 +250,7 @@ private fun NicknameHeader(nickname: String, onCommit: (String, (String) -> Unit
     var error by remember { mutableStateOf<String?>(null) }
 
     Column(
-        Modifier.padding(vertical = 20.dp),
+        Modifier.padding(horizontal = 20.dp, vertical = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         if (editing) {
@@ -286,6 +286,7 @@ private fun NicknameHeader(nickname: String, onCommit: (String, (String) -> Unit
                     it,
                     style = DSTypography.caption,
                     color = DSColor.destructive,
+                    textAlign = TextAlign.Center,
                     modifier = Modifier.padding(top = 12.dp),
                 )
             }
@@ -303,6 +304,9 @@ private fun NicknameHeader(nickname: String, onCommit: (String, (String) -> Unit
                     nickname.ifEmpty { " " },
                     style = DSTypography.headline,
                     color = DSColor.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
                 )
                 Icon(
                     Icons.Filled.Edit,
@@ -390,7 +394,7 @@ private fun DiggingModeRow(failed: Boolean, onChange: (Boolean) -> Unit) {
                 stringResource(R.string.follow_my_hypes),
                 fontSize = 15.sp,
                 color = DSColor.textPrimary,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).padding(end = 12.dp),
             )
             Switch(
                 checked = Session.diggingMode,
@@ -458,16 +462,16 @@ private fun SettingsRow(
         modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 20.dp)
-            .height(50.dp),
+            .heightIn(min = 50.dp)
+            .padding(horizontal = 20.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             label,
             fontSize = 15.sp,
             color = if (destructive) DSColor.destructive else DSColor.textPrimary,
+            modifier = Modifier.weight(1f),
         )
-        Spacer(Modifier.weight(1f))
         if (!destructive) {
             Icon(
                 Icons.AutoMirrored.Filled.KeyboardArrowRight,
