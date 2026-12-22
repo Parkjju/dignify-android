@@ -90,7 +90,8 @@ iOS 기준 파일은 괄호 안. 이름·속성은 두 앱이 같아야 한다.
 - [ ] 실기기 확인: 픽 수정(메뉴·프로필 두 곳, 저장 뒤 메인·전체보기·상세·프로필) · 커버를 두 번째 곡으로 고르고 순서 바꾸기 · 비행기 모드 팝업(전체보기·사진 업로드·올리기) · 🔥 튐과 진동 · 긴 곡명 · 신고 성공/실패 토스트 · 지워진 픽 · 게스트의 아티스트 요청
 - [ ] 실기기 확인(링크): `adb shell am start -a android.intent.action.VIEW -d "dignify://pick/user/{id}"` — 앱이 꺼져 있을 때·켜져 있을 때·로그인 전. `launchMode`를 `singleTask`로 바꿨으니 알림 탭과 구글 로그인, 사진 고르기도 같이 본다
 - [ ] 공유: 카카오톡·문자에 이미지와 링크가 같이 가는지, **인스타그램에 이미지가 그대로 가는지**
-- [ ] `assetlinks.json` + `pick.html` 안드로이드 처리 + 웹 배포(아래 「공유 링크」)
+- [x] 웹 배포(`assetlinks.json`·`pick.html` 안드로이드 처리, 2026-12-22 배포. 구글 검증 API에서도 확인)
+- [ ] 실기기 확인(https 링크): Play에서 받은 1.4.0으로 `https://` 링크가 앱을 바로 여는지 확인
 - [x] What's New 네 번째 줄(아래 「릴리즈」, 문구 확정됨)
 - [ ] Play 데이터 보안 양식 · 업로드
 - [x] **커버 사진 업로드 시간 초과 20초 → 10초** (`ApiClient.uploadCoverPhoto`, iOS `4fb27fa`, 2026-12-22)
@@ -165,13 +166,13 @@ iOS 기준 파일은 괄호 안. 이름·속성은 두 앱이 같아야 한다.
   - `pick_edited`: `pick_id` · `reordered` · `has_desc` · `title_changed` · `desc_changed` · `cover_changed` · `cover_type`. `pick_renamed`는 없앤다
   - `pick_created`에 `cover_chosen`(앨범을 직접 골랐나)
   - `pick_unavailable`(`pick_id`, `kind`, `source`) · `network_error_shown`(`screen`)
-- [ ] **공유 링크** (iOS `PickLink`) — 앱 쪽 보내기·받기·열기는 됐다. 웹의 `assetlinks.json`과 `pick.html`이 남았다: `https://dignify.web.app/pick/{user|editor}/{id}`. 주간 추천은 본인만 볼 수 있어 링크가 없다. 「링크 복사」와 카카오 SDK는 쓰지 않기로 했으니 만들지 않는다
+- [ ] **공유 링크** (iOS `PickLink`) — 앱과 웹 모두 끝(2026-12-22 웹 배포), 실기기 확인만 남았다: `https://dignify.web.app/pick/{user|editor}/{id}`. 주간 추천은 본인만 볼 수 있어 링크가 없다. 「링크 복사」와 카카오 SDK는 쓰지 않기로 했으니 만들지 않는다
   - 보내기: 문자·메일·카카오톡에 카드 이미지와 링크가 같이 가야 한다. `shareBitmap`에 이미 `text` 인자가 있으니 `PickShare`에서 링크를 넘기면 된다. iOS는 인스타그램엔 이미지만 보내므로, 인스타그램 공유가 그대로 되는지 기기에서 확인
   - 받기: 매니페스트에 `https://dignify.web.app/pick/` App Links(`autoVerify`)와 `dignify://pick/…` 필터를 단다. `MainActivity`에 `launchMode`가 없어 앱이 켜져 있을 때 화면이 하나 더 생길 수 있으니 같이 정할 것
   - 열기: 픽 탭 → 그 픽 상세(`source: link`). `captureOpenSource`는 지금 `app_opened_link`만 찍고 끝나므로 주소를 읽는 코드를 더한다. `weekly`·숫자가 아닌 id·다른 호스트는 무시. 로그인 전이면 들어온 뒤에 연다
-  - App Links용 `../dignify-web/.well-known/assetlinks.json`이 아직 없다(2026-12-21 확인: 운영 주소가 빈 목록 `[]`을 준다). **Play Console의 앱 서명 키 SHA-256**이 필요하다(업로드 키가 아니다)
-  - `../dignify-web/pick.html`은 안드로이드를 무조건 Play로 보낸다. 앱이 링크를 받게 되면 카카오톡·인스타그램 안 브라우저에서 앱을 먼저 여는 처리를 안드로이드에도 켤 것
-  - ⚠️ `dignify-web`에서 `./deploy.sh`를 그대로 돌리면 `threads/`의 미공개 이미지가 공개된다. 그 폴더를 뺀 복사본에서 배포한다
+  - App Links용 `../dignify-web/.well-known/assetlinks.json`: Play 앱 서명 키 SHA-256(`CA:AE:…`)으로 만들었다(2026-12-22). 업로드 키(`C2:C9:…`)로 서명한 로컬 빌드는 검증이 안 되는 게 정상이다
+  - `../dignify-web/pick.html`: 카카오톡·인스타그램 안 브라우저면 안드로이드도 앱을 먼저 연다(`intent://`). 앱이 없거나 1.3.2 이하면 Play로 간다
+  - ⚠️ `dignify-web`은 `threads/`까지 폴더째 `./deploy.sh`로 배포한다. 빼고 배포하면 Threads 발행에 쓰는 운영 이미지가 지워진다(2026-12-22 확인: 37장 모두 이미 공개 상태). 배포 전에 로컬에만 있는 `threads/` 이미지가 있는지 운영과 비교하고, 있으면 먼저 물을 것
 - 커버·수정 서버는 2026-12-10에 배포됐다(`b9f0893`, `../dignify-backend/TODO.md` 「P1-g. 1.4.0 Picks QA에서 나온 서버 작업」 1번). 바로 붙이면 된다
 - 검색 첫 결과의 `track_viewed`: 안드로이드는 이미 찍힌다. iOS만 고쳤다
 
