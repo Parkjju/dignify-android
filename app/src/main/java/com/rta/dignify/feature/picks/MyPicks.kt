@@ -145,7 +145,7 @@ fun MyPicksScreen(
     initial: List<Api.Pick>,
     initialCursor: String?,
     onBack: () -> Unit,
-    onPlay: (Api.Pick) -> Unit,
+    onOpen: (Api.Pick) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     var picks by remember { mutableStateOf(initial) }
@@ -161,14 +161,14 @@ fun MyPicksScreen(
         // 프로필에서 들어오는 화면이라 앱 기본 흰 지면이다(픽 탭만 다크).
         dark = false,
         onBack = onBack,
-        onPlay = { pick ->
+        onOpen = { pick ->
             // 픽 탭과 달리 position은 안 붙인다 — 내 픽 목록은 남의 픽을 고른 게 아니라
-            // 내가 만든 걸 다시 트는 자리라 순위에 뜻이 없다(iOS와 동일).
+            // 내가 만든 걸 다시 여는 자리라 순위에 뜻이 없다(iOS와 동일).
             Analytics.capture(
-                "pick_opened",
-                mapOf("is_official" to (pick.isOfficial == true), "source" to "profile"),
+                "pick_detail_viewed",
+                mapOf("pick_id" to pick.pickId, "is_official" to (pick.isOfficial == true), "source" to "profile"),
             )
-            onPlay(pick)
+            onOpen(pick)
         },
         // 내 픽에 내가 반응하는 자리가 아니다. 숫자는 보여주되 버튼은 아니다.
         onReact = null,
@@ -190,7 +190,7 @@ fun MyPicksScreen(
 
     menuTarget?.let { pick ->
         PickMenuSheet(
-            pick = pick,
+            isMine = true,
             onDismiss = { menuTarget = null },
             onDelete = { menuTarget = null; deleteTarget = pick },
             onRename = { menuTarget = null; renameTarget = pick },
@@ -199,7 +199,8 @@ fun MyPicksScreen(
 
     renameTarget?.let { pick ->
         PickRenameDialog(
-            pick = pick,
+            current = pick.title,
+            placeholder = PickTitle.fallback(LocalContext.current, pick),
             onDismiss = { renameTarget = null },
             onSubmit = { title ->
                 renameTarget = null

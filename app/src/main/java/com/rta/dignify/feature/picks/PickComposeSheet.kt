@@ -10,9 +10,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,7 +20,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.filled.Pause
@@ -49,12 +45,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -79,6 +72,8 @@ import com.rta.dignify.feature.mypage.HypeGrouping
 import com.rta.dignify.feature.mypage.HypeMock
 import io.ktor.http.isSuccess
 import kotlinx.coroutines.launch
+import io.ktor.client.call.body
+import com.rta.dignify.core.designsystem.DSToast
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
@@ -93,14 +88,14 @@ private const val MAX_TRACKS = 30
  * 두 번 담긴다(iOS가 실제로 밟은 버그다). data class 동등성을 쓰지 말 것.
  */
 private data class Candidate(
-    val trackId: Int,
-    val trackName: String,
-    val artistName: String,
-    val artworkUrl: String,
+    override val trackId: Int,
+    override val trackName: String,
+    override val artistName: String,
+    override val artworkUrl: String,
     val previewUrl: String = "",
     /** 하입 시각(ISO date-time). 검색 결과엔 없어서 날짜 그룹 밖에 따로 선다. */
     val hypedAt: String? = null,
-)
+) : PickTrackLike
 
 private fun Api.HypeItem.toCandidate() =
     Candidate(trackId, trackName, artistName, artworkUrl, previewUrl, hypedAt)
@@ -152,6 +147,11 @@ fun PickComposeSheet(onDismiss: () -> Unit, onCreated: () -> Unit) {
 
     val selected = remember { mutableListOf<Candidate>().toMutableStateList() }
     var title by remember { mutableStateOf("") }
+    var description by remember { mutableStateOf("") }
+    var cover by remember { mutableStateOf<PickCover>(PickCover.Album) }
+    var reordered by remember { mutableStateOf(false) }
+    var blocked by remember { mutableStateOf(false) }
+    var showCoverPicker by remember { mutableStateOf(false) }
     var isSubmitting by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var showTitleStep by remember { mutableStateOf(false) }
@@ -469,7 +469,7 @@ fun PickComposeSheet(onDismiss: () -> Unit, onCreated: () -> Unit) {
                                 error = null
                                 // 다음 화면에서 소리만 남으면 어디서 나는지 알 수 없다.
                                 audio.stop()
-                                // `pick_track_selected`와 `pick_created` 사이의 마지막 관문이다.
+                                // `pick_track_selected`와 `pick_created` 사이의 마지막 관문이다. 1.4.0부터 뜻은 「새 픽 설정 진입」.
                                 Analytics.capture(
                                     "pick_title_step",
                                     mapOf("track_count" to selected.size),
@@ -495,59 +495,70 @@ fun PickComposeSheet(onDismiss: () -> Unit, onCreated: () -> Unit) {
     // 한 뎁스 더 들어간다. 시트 위에 시트를 겹치지 않고 같은 시트 안에서 화면을 갈아끼운다 —
     // 중첩 제시는 뒤 시트가 내려갈 때 앞 것도 같이 사라지는 함정이 있다.
     if (showTitleStep) {
-        PickTitleStep(
+        // 플레이스홀더 = 비웠을 때 실제로 저장될 제목(새 첫 곡 기준이라 순서를 바꾸면 따라 바뀐다).
+        val fallbackTitle = PickTitle.fallback(context, previewPick(selected, null))
+        PickSettingsStep(
             selected = selected,
             title = title,
             onTitleChange = { title = it },
-            error = error,
+            titlePlaceholder = fallbackTitle,
+            description = description,
+            onDescriptionChange = { description = it },
+            cover = cover,
+            onCoverChange = { cover = it },
+            onReordered = { reordered = true },
             isSubmitting = isSubmitting,
-            onBack = { showTitleStep = false },
+            blocked = blocked,
+            onBlockedConfirm = { blocked = false; showCoverPicker = true },
+            showCoverPicker = showCoverPicker,
+            onShowCoverPicker = { showCoverPicker = it },
+            onBack = { showTitleStep = false; showCoverPicker = false },
             onPost = {
                 isSubmitting = true
-                error = null
                 scope.launch {
-                    // 목업 상태에선 서버에 올리지 않는다 — 목업 trackId(10000번대)는 실제로
-                    // 없는 트랙이라 400이 나고, 성공해도 남의 지면에 쓰레기 픽이 남는다.
-                    // 대신 로컬 목록 맨 앞에 끼워 결과 화면만 확인한다.
+                    // 비운 제목은 폴백을 그대로 저장한다(1.4.0 — 카드엔 폴백을 조립할 재료가 없다).
+                    val finalTitle = PickTitle.normalized(title) ?: fallbackTitle
+                    val finalDescription = description.trim().ifEmpty { null }
+                    val photoId = (cover as? PickCover.Photo)?.photo?.id
+                    // 목업 상태에선 서버에 올리지 않는다 — 목업 trackId는 실제로 없는 트랙이라 400이 나고,
+                    // 성공해도 남의 지면에 쓰레기 픽이 남는다.
                     if (PickMock.active) {
-                        PickMock.addLocal(
-                            title = PickTitle.normalized(title),
-                            trackCount = selected.size,
-                            distinctArtistCount = selected.map { it.artistName }.distinct().size,
-                            firstArtistName = selected.firstOrNull()?.artistName,
-                            firstTrackName = selected.firstOrNull()?.trackName,
-                            thumbnails = selected.take(3).map { it.artworkUrl },
-                        )
                         onCreated()
                         return@launch
                     }
                     runCatching {
-                        Session.api.createPick(PickTitle.normalized(title), selected.map { it.trackId })
+                        Session.api.createPick(finalTitle, selected.map { it.trackId }, finalDescription, photoId)
                     }.onSuccess { response ->
-                        // **상태 코드를 직접 본다.** 이 클라이언트엔 expectSuccess가 없어서
-                        // 400(금칙어·개수 위반)도 예외를 안 던진다 — 안 보면 서버가 거절한
-                        // 픽을 올라간 것으로 알리고 목록엔 없는 상태가 된다.
+                        // **상태 코드를 직접 본다.** 이 클라이언트엔 expectSuccess가 없어서 4xx도 예외를 안 던진다.
                         if (!response.status.isSuccess()) {
-                            error = context.getString(R.string.pick_publish_failed)
-                            capturePostFailure("server", selected.size)
+                            val code = runCatching { response.body<Api.ErrorBody>().code }.getOrNull()
+                            if (code == "PICK_COVER_BLOCKED") {
+                                blocked = true
+                                capturePostFailure("blocked", selected.size)
+                            } else {
+                                DSToast.show(context.getString(R.string.pick_publish_failed))
+                                capturePostFailure("server", selected.size)
+                            }
                             isSubmitting = false
                             return@onSuccess
                         }
-                        // 하입 목록에 없는 곡 = 검색으로 찾아 넣은 곡. 이 값이 0에 수렴하면
-                        // 검색 소스는 죽은 코드고, 높으면 검색 품질이 시급해진다.
+                        // 하입 목록에 없는 곡 = 검색으로 찾아 넣은 곡.
                         val crateIds = crate.map { it.trackId }.toSet()
                         Analytics.capture(
                             "pick_created",
                             mapOf(
                                 "track_count" to selected.size,
                                 "has_title" to (PickTitle.normalized(title) != null),
+                                "has_desc" to (finalDescription != null),
+                                "cover_type" to if (photoId != null) "photo" else "album",
+                                "reordered" to reordered,
                                 "from_search_count" to selected.count { it.trackId !in crateIds },
                             ),
                         )
                         onCreated()
                     }.onFailure {
-                        error = context.getString(R.string.pick_publish_failed)
-                        // 마지막 단계까지 와서 못 낸 사람은 이탈로만 보이고 이유가 안 남는다.
+                        // 시트는 닫지 않는다 — 입력·커버 그대로 두고 「올리기」로 재시도.
+                        DSToast.show(context.getString(R.string.pick_publish_failed))
                         capturePostFailure("network", selected.size)
                         isSubmitting = false
                     }
@@ -562,200 +573,6 @@ private fun capturePostFailure(reason: String, trackCount: Int) {
         "pick_submit_failed",
         mapOf("reason" to reason, "track_count" to trackCount),
     )
-}
-
-/**
- * 제목 단계. **프리뷰가 이 화면의 핵심이다** — 픽은 카드 한 장이 결과물이라, 올리기 전에
- * 실제로 올라갈 카드를 봐야 제목이 어떻게 읽히는지·표지 순서가 맞는지를 판단할 수 있다.
- *
- * 프리뷰 카드는 목록의 `PickCard`를 그대로 쓴다(입력은 막는다). 별도 미리보기 컴포넌트를
- * 만들면 실제 카드와 서서히 달라져서 프리뷰가 거짓말이 된다.
- */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun PickTitleStep(
-    selected: List<Candidate>,
-    title: String,
-    onTitleChange: (String) -> Unit,
-    error: String?,
-    isSubmitting: Boolean,
-    onBack: () -> Unit,
-    onPost: () -> Unit,
-) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(
-        onDismissRequest = onBack,
-        sheetState = sheetState,
-        containerColor = DSColor.background,
-    ) {
-        Column(Modifier.fillMaxHeight(0.94f)) {
-            Text(
-                stringResource(R.string.pick_title_step),
-                style = DSTypography.title2,
-                color = DSColor.textPrimary,
-                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                textAlign = TextAlign.Center,
-            )
-
-            Column(
-                Modifier
-                    .weight(1f)
-                    .verticalScroll(rememberScrollState())
-                    .padding(top = 20.dp, bottom = 24.dp),
-            ) {
-                SectionLabel(stringResource(R.string.pick_preview), Modifier.padding(horizontal = 16.dp))
-                // 카드가 좌우 16을 스스로 가지므로 이 화면은 여백을 안 준다.
-                Box(Modifier.pointerInput(Unit) { /* 프리뷰라 입력을 먹는다 */ }) {
-                    PickCard(
-                        pick = previewPick(selected, title),
-                        onPlay = {},
-                        onReact = null,
-                        onMenu = {},
-                    )
-                }
-
-                Row(
-                    Modifier
-                        .padding(horizontal = 16.dp)
-                        .padding(top = 24.dp, bottom = 8.dp)
-                        .fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        stringResource(R.string.pick_title_label),
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = DSColor.textSecondary,
-                    )
-                    Spacer(Modifier.weight(1f))
-                    Text(
-                        "${title.length} / ${PickTitle.MAX_LENGTH}",
-                        fontSize = 12.sp,
-                        color = if (title.length >= PickTitle.MAX_LENGTH) DSColor.destructive
-                        else DSColor.textTertiary,
-                    )
-                }
-
-                val context = LocalContext.current
-                // 플레이스홀더 = 비웠을 때 실제로 나올 제목. 그래서 별도 안내 문구가 필요 없다.
-                val placeholder = remember(selected) {
-                    if (selected.isEmpty()) context.getString(R.string.pick_title_placeholder)
-                    else PickTitle.fallback(context, previewPick(selected, null))
-                }
-                Box(
-                    Modifier
-                        .padding(horizontal = 16.dp)
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .clip(RoundedCornerShape(DSRadius.medium))
-                        .background(DSColor.surface)
-                        .padding(horizontal = 16.dp),
-                    contentAlignment = Alignment.CenterStart,
-                ) {
-                    BasicTextField(
-                        value = title,
-                        onValueChange = { if (it.length <= PickTitle.MAX_LENGTH) onTitleChange(it) },
-                        singleLine = true,
-                        textStyle = TextStyle(fontSize = 15.sp, color = DSColor.textPrimary),
-                        cursorBrush = SolidColor(DSColor.brand),
-                        decorationBox = { inner ->
-                            if (title.isEmpty()) {
-                                Text(
-                                    placeholder,
-                                    fontSize = 15.sp,
-                                    color = DSColor.textTertiary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            inner()
-                        },
-                    )
-                }
-
-                error?.let {
-                    Text(
-                        it,
-                        style = DSTypography.caption,
-                        color = DSColor.destructive,
-                        modifier = Modifier.padding(horizontal = 16.dp).padding(top = 8.dp),
-                    )
-                }
-
-                SectionLabel(
-                    stringResource(R.string.pick_track_count, selected.size),
-                    Modifier.padding(horizontal = 16.dp).padding(top = 24.dp),
-                )
-                Column(
-                    Modifier.padding(horizontal = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    selected.forEachIndexed { index, track ->
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            Text(
-                                "${index + 1}",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = DSColor.border,
-                                modifier = Modifier.width(16.dp),
-                            )
-                            AsyncImage(
-                                model = ImageRequest.Builder(LocalContext.current)
-                                    .data(track.artworkUrl.itunesArtworkUrl(200)).build(),
-                                contentDescription = null,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(DSColor.surface),
-                            )
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                                Text(
-                                    track.trackName,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = DSColor.textPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    track.artistName,
-                                    fontSize = 12.sp,
-                                    color = DSColor.textTertiary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            HorizontalDivider(color = DSColor.borderLight)
-            Box(
-                Modifier
-                    .background(DSColor.background)
-                    .navigationBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 12.dp)
-                    .fillMaxWidth()
-                    .height(52.dp)
-                    .clip(RoundedCornerShape(DSRadius.medium))
-                    .background(DSColor.brand)
-                    .clickable(enabled = !isSubmitting, onClick = onPost),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    stringResource(if (isSubmitting) R.string.pick_posting else R.string.pick_post),
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color.White,
-                )
-            }
-        }
-    }
 }
 
 @Composable

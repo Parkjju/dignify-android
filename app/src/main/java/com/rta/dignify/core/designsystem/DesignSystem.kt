@@ -111,6 +111,10 @@ object DSColor {
     val pickSurface = Color(0xFF1E1E2A)
     val pickElevated = Color(0xFF282836)
     val pickAccent = Color(0xFF8F86FF)
+    /** 어두운 지면 위 메타(Picks 정보줄·곡 수). 토큰 `textOnDarkTertiary` = white 45%. */
+    val textOnDarkTertiary = Color.White.copy(alpha = 0.45f)
+    /** Picks 🔥·공유 버튼 지면. 토큰 `fillOnDarkSubtle` = white 7%. */
+    val fillOnDarkSubtle = Color.White.copy(alpha = 0.07f)
 }
 
 /** iOS `DSTypography.swift` 1:1. SwiftUI의 `.system`은 Compose 기본 폰트에 대응한다. */

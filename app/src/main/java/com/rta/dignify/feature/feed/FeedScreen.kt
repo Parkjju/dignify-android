@@ -618,12 +618,11 @@ fun FeedScreen(
                 val nickname = vm.pickNickname
                 if (nickname != null) {
                     ContextBadge(
-                        text = stringResource(
-                            R.string.pick_playing_badge,
-                            nickname,
-                            pagerState.currentPage + 1,
-                            vm.feeds.size,
-                        ),
+                        text = if (vm.pickOfficial) {
+                            stringResource(R.string.pick_official_badge, pagerState.currentPage + 1, vm.feeds.size)
+                        } else {
+                            stringResource(R.string.pick_playing_badge, nickname, pagerState.currentPage + 1, vm.feeds.size)
+                        },
                         visible = !isSearching && vm.feeds.isNotEmpty(),
                     )
                 } else {

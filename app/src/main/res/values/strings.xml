@@ -166,6 +166,7 @@
     <string name="pick_selected_count">%1$d selected</string>
     <string name="pick_publish_failed">Couldn\'t post. Try again.</string>
     <string name="pick_playing_badge">@%1$s\'s pick %2$d/%3$d</string>
+    <string name="pick_play_all">Play all</string>
 
     <string name="report">Report</string>
     <string name="report_reason_nickname">Inappropriate nickname</string>
@@ -378,4 +379,29 @@
     <string name="settings_guide_message">Turn on notifications for Dignify in Settings to get them.</string>
     <string name="settings_guide_close">Close</string>
     <string name="settings_guide_open">Open Settings</string>
+    <string name="pick_section_match">Picks that match your taste</string>
+    <string name="pick_section_latest">New picks</string>
+    <string name="pick_see_all">See all</string>
+    <string name="pick_author_official">Dignify</string>
+    <string name="pick_weekly_title">%1$s week %2$d picks</string>
+    <string name="pick_untitled">%1$s\'s pick</string>
+    <string name="pick_others_user">More from \@%1$s</string>
+    <string name="pick_others_editor">More from Dignify</string>
+    <string name="pick_others_weekly">Past weekly picks</string>
+    <string name="pick_more">More</string>
+    <string name="pick_official_badge">Dignify pick %1$d/%2$d</string>
+    <string name="pick_settings_title">New pick</string>
+    <string name="pick_cover">Cover</string>
+    <string name="pick_description_label">Description (optional)</string>
+    <string name="pick_description_placeholder">e.g. Songs for a rainy commute home</string>
+    <string name="pick_uploaded">Your pick is up!</string>
+    <string name="pick_cover_blocked_title">Please choose another photo</string>
+    <string name="pick_cover_blocked_message">This photo doesn\'t meet our community guidelines,\nso it can\'t be used as a cover.</string>
+    <string name="pick_cover_choose">Choose cover</string>
+    <string name="pick_cover_album">Album cover from your picks</string>
+    <string name="pick_cover_photos">My photos</string>
+    <string name="pick_cover_add">Add</string>
+    <string name="pick_cover_set_album">Use album as cover</string>
+    <string name="pick_cover_set_photo">Use photo as cover</string>
+    <string name="pick_cover_upload_failed">Couldn\'t upload the photo. Please try again.</string>
 </resources>

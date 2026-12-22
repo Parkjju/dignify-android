@@ -9,6 +9,8 @@ import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.plugins.defaultRequest
 import io.ktor.client.plugins.plugin
 import io.ktor.client.request.delete
+import io.ktor.client.request.forms.formData
+import io.ktor.client.request.forms.submitFormWithBinaryData
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.parameter
@@ -18,6 +20,7 @@ import io.ktor.client.request.put
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
 import io.ktor.http.ContentType
+import io.ktor.http.Headers
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
@@ -59,8 +62,14 @@ private data class SeedTracksBody(val trackIds: List<Long>)
 @Serializable
 private data class NicknameBody(val nickname: String)
 
+/** description·coverPhotoId는 null이면 키째 빠진다(encodeDefaults 꺼짐). */
 @Serializable
-private data class PickCreateBody(val title: String?, val trackIds: List<Long>)
+private data class PickCreateBody(
+    val title: String?,
+    val trackIds: List<Long>,
+    val description: String? = null,
+    val coverPhotoId: Long? = null,
+)
 
 @Serializable
 private data class PickTitleBody(val title: String?)
@@ -326,12 +335,55 @@ class ApiClient(
     suspend fun pickDetail(pickId: Long): Api.FeedResponse =
         client.get("$baseUrl/picks/$pickId").body()
 
-    /** @param trackIds 1~30개. 서버가 개수를 검증한다. */
-    suspend fun createPick(title: String?, trackIds: List<Int>): HttpResponse =
+    /**
+     * @param trackIds 1~30개. 서버가 개수를 검증한다.
+     * 실패 분기는 바디의 `code`로 가른다: 422 `PICK_COVER_BLOCKED` = 검수 차단, 나머지는 일반 실패.
+     */
+    suspend fun createPick(
+        title: String?,
+        trackIds: List<Int>,
+        description: String? = null,
+        coverPhotoId: Long? = null,
+    ): HttpResponse =
         client.post("$baseUrl/picks") {
             contentType(ContentType.Application.Json)
-            setBody(PickCreateBody(title, trackIds.map { it.toLong() }))
+            setBody(PickCreateBody(title, trackIds.map { it.toLong() }, description, coverPhotoId))
         }
+
+    // Picks 1.4.0 (서버 `PickController`). GET은 전부 게스트 허용.
+
+    suspend fun pickHome(): Api.PickHome = client.get("$baseUrl/picks/home").body()
+
+    suspend fun pickMatch(cursor: String?): Api.PickCardPage =
+        client.get("$baseUrl/picks/match") { cursor?.let { parameter("cursor", it) } }.body()
+
+    suspend fun pickLatest(cursor: String?): Api.PickCardPage =
+        client.get("$baseUrl/picks/latest") { cursor?.let { parameter("cursor", it) } }.body()
+
+    /** 재생 수를 안 센다. 유저 픽 재생은 [pickDetail]이 센다. */
+    suspend fun pickBoardDetail(kind: String, id: Long): Api.PickBoardDetail =
+        client.get("$baseUrl/picks/$kind/$id").body()
+
+    /** 유저 = 같은 유저 다른 픽, 에디터 = 다른 세트, 주간 = 내 지난 주간 추천. */
+    suspend fun pickOthers(kind: String, id: Long, cursor: String?): Api.PickCardPage =
+        client.get("$baseUrl/picks/$kind/$id/others") { cursor?.let { parameter("cursor", it) } }.body()
+
+    /** 정사각 1080px JPEG. 검수는 여기서 안 하고 픽을 올릴 때 한다. */
+    suspend fun uploadCoverPhoto(jpeg: ByteArray): Api.CoverPhoto {
+        val response = client.submitFormWithBinaryData(
+            "$baseUrl/picks/cover-photos",
+            formData {
+                append("file", jpeg, Headers.build {
+                    append(HttpHeaders.ContentType, "image/jpeg")
+                    append(HttpHeaders.ContentDisposition, "filename=\"cover.jpg\"")
+                })
+            },
+        )
+        check(response.status.isSuccess()) { "cover upload failed: ${response.status}" }
+        return response.body()
+    }
+
+    suspend fun coverPhotos(): List<Api.CoverPhoto> = client.get("$baseUrl/picks/cover-photos").body()
 
     suspend fun deletePick(pickId: Long): HttpResponse = client.delete("$baseUrl/picks/$pickId")
 

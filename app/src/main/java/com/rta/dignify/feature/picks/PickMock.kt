@@ -1,7 +1,6 @@
 package com.rta.dignify.feature.picks
 
 import com.rta.dignify.BuildConfig
-import androidx.compose.runtime.mutableStateListOf
 import com.rta.dignify.core.network.Api
 import java.time.Instant
 import java.time.temporal.ChronoUnit
@@ -35,13 +34,6 @@ object PickMock {
      *  5. 제목 없음 + 1아티스트 여러 곡 — 폴백이 "%s의 %s 외 N곡"으로 갈려야 한다.
      */
     /**
-     * 목업 상태에서 "올리기"로 만든 픽. 서버에 안 보내고 여기 쌓아서 결과 화면만 확인한다 —
-     * 목업 trackId는 실제로 없는 트랙이라 서버가 받아주지 않고, 받아준대도 남의 지면에
-     * 쓰레기 픽이 남는다.
-     */
-    private val created = mutableStateListOf<Api.Pick>()
-
-    /**
      * 목업 상태면 서버 호출을 건너뛴다. 목업 pickId·trackId는 서버에 없는 값이라
      * 보내봐야 거절당하고, 통과하면 오히려 실제 데이터가 오염된다.
      *
@@ -51,31 +43,6 @@ object PickMock {
     suspend fun skipIfMock(block: suspend () -> Unit) {
         if (active) return
         runCatching { block() }
-    }
-
-    fun addLocal(
-        title: String?,
-        trackCount: Int,
-        distinctArtistCount: Int,
-        firstArtistName: String?,
-        firstTrackName: String?,
-        thumbnails: List<String>,
-    ) {
-        created.add(
-            0,
-            Api.Pick(
-                pickId = 8000L + created.size,
-                title = title,
-                nickname = "digger_bacfb688",
-                isMine = true,
-                createdAt = Instant.now().toString(),
-                trackCount = trackCount,
-                distinctArtistCount = distinctArtistCount,
-                firstArtistName = firstArtistName,
-                firstTrackName = firstTrackName,
-                thumbnails = thumbnails,
-            ),
-        )
     }
 
     fun items(mineOnly: Boolean = false): List<Api.Pick> {
@@ -145,8 +112,6 @@ object PickMock {
                 reactions = mapOf(PickReaction.PRIMARY to 5L),
             ),
         )
-        // 방금 만든 것이 맨 앞 — 최신순 목록이므로.
-        val merged = created + all
-        return if (mineOnly) merged.filter { it.isMine } else merged
+        return if (mineOnly) all.filter { it.isMine } else all
     }
 }

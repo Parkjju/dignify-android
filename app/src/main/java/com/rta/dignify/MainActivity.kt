@@ -54,6 +54,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
+import androidx.compose.runtime.key
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
@@ -74,6 +76,12 @@ import com.rta.dignify.feature.artist.ArtistRequestScreen
 import com.rta.dignify.feature.picks.BlockedUsersScreen
 import com.rta.dignify.feature.picks.LocalModeration
 import com.rta.dignify.feature.picks.MyPicksScreen
+import com.rta.dignify.feature.picks.PICK_KIND_USER
+import com.rta.dignify.feature.picks.PickAllScreen
+import com.rta.dignify.feature.picks.PickDetailScreen
+import com.rta.dignify.feature.picks.PickSection
+import com.rta.dignify.feature.picks.capturePickDetailViewed
+import com.rta.dignify.feature.picks.isUser
 import com.rta.dignify.feature.picks.PickListScreen
 import com.rta.dignify.core.auth.AuthState
 import com.rta.dignify.core.auth.PushTarget
@@ -288,8 +296,14 @@ private fun MainTabs() {
     // 안에 두면 마이페이지로 갔다 오는 것만으로 디깅 프로필에서 루트로 튕긴다.
     // (피드가 보던 곡을 기억하는 건 FeedViewModel.lastPage가 맡는다.)
     var myRoute by rememberSaveable { mutableStateOf(MyRoute.ROOT) }
-    // 재생 중인 픽. 탭 밖에 둬야 다른 탭 갔다 와도 보던 픽이 유지된다.
-    var playingPick by remember { mutableStateOf<Api.Pick?>(null) }
+    // 픽 탭 화면 스택(전체보기·상세)과 재생 중인 픽. 탭 밖에 둬야 다른 탭 갔다 와도 보던 자리가 유지된다.
+    var pickStack by remember { mutableStateOf<List<PickRoute>>(emptyList()) }
+    var playingPick by remember { mutableStateOf<PickPlay?>(null) }
+    val openPick: (Api.PickCard, String, Int?) -> Unit = { card, source, position ->
+        capturePickDetailViewed(card, source, position)
+        pickStack = pickStack + PickRoute.Detail(card.kind, card.id)
+    }
+    val popPick: () -> Unit = { pickStack = pickStack.dropLast(1) }
 
     // 탭바가 실제로 가리는 높이 = 내용 높이 + 시스템 내비게이션 바.
     // 이걸 안 더하면 화면들이 제스처 바 높이만큼 탭바 아래로 파고든다
@@ -333,29 +347,59 @@ private fun MainTabs() {
             AppTab.FEED -> FeedScreen(bottomInset = barHeight)
             // 픽 재생은 별도 화면을 만들지 않는다 — 서버가 픽 상세를 피드와 같은 형태로 주므로
             // 피드 화면에 목록만 갈아끼워 태운다(iOS `FeedMode.pick`과 같은 판단).
-            AppTab.PICKS ->
-                // 게스트는 마이 탭과 같은 로그인 유도. 픽은 반응·만들기가 다 계정이라
-                // 목록만 보여 주면 누르는 것마다 로그인 시트가 뜬다.
-                if (Session.state == AuthState.GUEST) {
-                    Box(Modifier.fillMaxSize().padding(bottom = barHeight)) { GuestSignInPrompt() }
-                } else if (playingPick != null) {
-                    PickPlayback(pick = playingPick!!, bottomInset = barHeight) { playingPick = null }
-                } else {
-                    PickListScreen(bottomInset = barHeight, onPlay = { playingPick = it })
+            // 게스트도 본다(서버 GET /picks/** 게스트 허용, 1.4.0). 🔥·만들기·메뉴는 누를 때 로그인 유도.
+            // 아래 층은 컴포지션에 남겨 두고 배치만 뺀다 — 뒤로 가면 스크롤·받아 둔 페이지가 그대로다.
+            AppTab.PICKS -> Box(Modifier.fillMaxSize()) {
+                val top = pickStack.size + if (playingPick != null) 1 else 0
+                PickLayer(top == 0) {
+                    PickListScreen(
+                        bottomInset = barHeight,
+                        onOpen = { card, source, position -> openPick(card, source, position) },
+                        onSeeAll = { pickStack = pickStack + PickRoute.All(it) },
+                    )
                 }
+                pickStack.forEachIndexed { index, route ->
+                    key("$index-$route") {
+                        PickLayer(top == index + 1) {
+                            when (route) {
+                                is PickRoute.All -> PickAllScreen(
+                                    section = route.section,
+                                    onBack = popPick,
+                                    onOpen = { card, source, position -> openPick(card, source, position) },
+                                )
+                                is PickRoute.Detail -> PickDetailScreen(
+                                    kind = route.kind,
+                                    id = route.id,
+                                    onBack = popPick,
+                                    onPlay = { card, tracks, start -> playingPick = PickPlay(card, tracks, start) },
+                                    onOpenPick = { card, source, position -> openPick(card, source, position) },
+                                    onSeeAll = { pickStack = pickStack + PickRoute.All(it) },
+                                )
+                            }
+                        }
+                    }
+                }
+                // 뒤로 = 상세로(재생은 상세에서만 들어간다).
+                playingPick?.let { play -> PickPlayback(play = play, bottomInset = barHeight) { playingPick = null } }
+            }
 
             AppTab.MY -> MyTab(
                 bottomInset = barHeight,
                 route = myRoute,
                 onRoute = { myRoute = it },
                 // 내 픽에서 재생하면 픽 탭으로 넘겨 같은 재생 지면을 쓴다.
-                onPlayPick = { playingPick = it; tab = AppTab.PICKS },
+                onPlayPick = {
+                    playingPick = null
+                    pickStack = listOf(PickRoute.Detail(PICK_KIND_USER, it.pickId))
+                    tab = AppTab.PICKS
+                },
                 // 추천 기준 곡 빈 화면 「곡 찾으러 가기」. 마이로 돌아왔을 때 빈 화면이 또 반기지 않게 루트로.
                 onGoFeed = { myRoute = MyRoute.ROOT; tab = AppTab.FEED },
             )
         }
 
-        TabBar(
+        // 전체보기·상세는 탭바를 숨긴다(시안). 재생 화면은 지금처럼 보인다.
+        if (!(tab == AppTab.PICKS && pickStack.isNotEmpty() && playingPick == null)) TabBar(
             current = tab,
             onSelect = { tab = it },
             height = barContentHeight,
@@ -482,7 +526,7 @@ private fun MyTab(
                 initial = myPicks,
                 initialCursor = myPicksCursor,
                 onBack = { onRoute(MyRoute.DIGGING) },
-                onPlay = onPlayPick,
+                onOpen = onPlayPick,
             )
 
             MyRoute.HYPES -> HypeHistoryScreen(onBack = { onRoute(MyRoute.DIGGING) })
@@ -519,10 +563,27 @@ private val MyRoute.parent: MyRoute
  * 뷰모델을 피드 탭과 공유하면 안 되므로 `key`로 별도 인스턴스를 잡는다 —
  * 같은 걸 쓰면 픽을 열었다 닫는 순간 피드 탭이 픽 목록을 들고 있게 된다.
  */
+private class PickPlay(val card: Api.PickCard, val tracks: List<Api.FeedItem>, val startIndex: Int)
+
+/** 픽 탭 스택 한 칸. */
+private sealed interface PickRoute {
+    data class All(val section: PickSection) : PickRoute
+    data class Detail(val kind: String, val id: Long) : PickRoute
+}
+
+/** 맨 위 층만 배치한다. 아래 층은 측정만 하고 안 그려서 그리기·터치가 없고 상태는 남는다. */
 @Composable
-private fun PickPlayback(pick: Api.Pick, bottomInset: Dp, onBack: () -> Unit) {
-    val vm: FeedViewModel = viewModel(key = "pick-${pick.pickId}")
-    LaunchedEffect(pick.pickId) { vm.loadPick(pick.pickId, pick.nickname) }
+private fun PickLayer(visible: Boolean, content: @Composable () -> Unit) {
+    Box(if (visible) Modifier.fillMaxSize() else Modifier.layout { m, c -> m.measure(c); layout(0, 0) {} }) { content() }
+}
+
+@Composable
+private fun PickPlayback(play: PickPlay, bottomInset: Dp, onBack: () -> Unit) {
+    val vm: FeedViewModel = viewModel(key = "pick-${play.card.kind}-${play.card.id}")
+    // 들어올 때마다 컴포지션 중에 채운다. 피드 화면이 첫 구성에서 vm.lastPage로 시작 칸을 잡는다.
+    val official = !play.card.isUser
+    val nickname = if (official) "Dignify" else play.card.nickname.orEmpty()
+    remember(vm, play) { vm.startPick(nickname, official, play.tracks, play.startIndex); true }
     BackHandler(onBack = onBack)
     Box(Modifier.fillMaxSize()) {
         FeedScreen(bottomInset = bottomInset, onSwipeOutOfRange = onBack, vm = vm)

@@ -153,6 +153,7 @@
     <string name="pick_selected_count">%1$d곡 선택됨</string>
     <string name="pick_publish_failed">올리지 못했어요. 다시 시도해주세요.</string>
     <string name="pick_playing_badge">@%1$s의 픽 %2$d/%3$d</string>
+    <string name="pick_play_all">전체 재생</string>
 
     <string name="report">신고</string>
     <string name="report_reason_nickname">부적절한 닉네임</string>
@@ -369,4 +370,29 @@
     <string name="settings_guide_message">설정에서 Dignify 알림을 켜야 받을 수 있어요.</string>
     <string name="settings_guide_close">닫기</string>
     <string name="settings_guide_open">설정 열기</string>
+    <string name="pick_section_match">내 취향과 겹치는 Pick</string>
+    <string name="pick_section_latest">새로 올라온 Pick</string>
+    <string name="pick_see_all">전체보기</string>
+    <string name="pick_author_official">Dignify</string>
+    <string name="pick_weekly_title">%1$s %2$d주차 주간 추천</string>
+    <string name="pick_untitled">%1$s의 픽</string>
+    <string name="pick_others_user">\@%1$s의 다른 픽</string>
+    <string name="pick_others_editor">Dignify의 다른 픽</string>
+    <string name="pick_others_weekly">지난 주간 추천</string>
+    <string name="pick_more">더보기</string>
+    <string name="pick_official_badge">Dignify의 픽 %1$d/%2$d</string>
+    <string name="pick_settings_title">새 픽 설정</string>
+    <string name="pick_cover">커버</string>
+    <string name="pick_description_label">한 줄 소개 (선택)</string>
+    <string name="pick_description_placeholder">예) 비 오는 날 퇴근길에 듣는 노래</string>
+    <string name="pick_uploaded">새 픽 업로드 성공!</string>
+    <string name="pick_cover_blocked_title">다른 사진을 업로드해 주세요</string>
+    <string name="pick_cover_blocked_message">커뮤니티 가이드라인에 맞지 않기 때문에,\n커버로 쓸 수 없는 사진이에요.</string>
+    <string name="pick_cover_choose">커버 고르기</string>
+    <string name="pick_cover_album">고른 곡의 앨범 커버</string>
+    <string name="pick_cover_photos">내 사진</string>
+    <string name="pick_cover_add">추가</string>
+    <string name="pick_cover_set_album">앨범으로 커버 설정</string>
+    <string name="pick_cover_set_photo">사진으로 커버 설정</string>
+    <string name="pick_cover_upload_failed">사진을 올리지 못했어요. 다시 시도해주세요.</string>
 </resources>

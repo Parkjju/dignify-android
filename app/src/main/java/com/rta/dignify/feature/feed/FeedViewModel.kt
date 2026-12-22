@@ -10,6 +10,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.rta.dignify.core.analytics.Analytics
 import com.rta.dignify.core.model.Feed
+import com.rta.dignify.core.network.Api
 import com.rta.dignify.core.model.toFeed
 import com.rta.dignify.core.auth.AuthState
 import com.rta.dignify.core.auth.PushOpen
@@ -92,25 +93,27 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     /** 픽 재생 모드인가. 이 뷰모델은 일반 피드를 절대 안 받는다. */
     private val isPickMode: Boolean get() = pickNickname != null
 
-    fun loadPick(pickId: Long, nickname: String) {
+    /**
+     * 곡 목록은 픽 상세가 이미 받아 둔 것을 그대로 받는다(1.4.0 — 카드 탭 = 상세). 다시 부르면
+     * 서버가 `GET /picks/{id}`마다 재생 수를 올려 한 번 듣는 데 두 번 센다.
+     *
+     * **동기로 채운다.** 피드 화면이 첫 구성에서 `lastPage`로 페이저 시작 칸을 정하므로,
+     * 그 전에 [startIndex]가 들어가 있어야 「그 곡부터」 재생된다.
+     */
+    /** 에디터·주간 픽 재생이면 배지가 「Dignify의 픽 n/m」(@ 없음). */
+    var pickOfficial by mutableStateOf(false)
+        private set
+
+    fun startPick(nickname: String, official: Boolean, items: List<Api.FeedItem>, startIndex: Int) {
         pickNickname = nickname
-        viewModelScope.launch {
-            isLoading = true
-            loadFailed = false
-            segments = emptyList()  // 픽 모드엔 특집 배지가 없다(픽 배지가 그 자리를 쓴다).
-            activeQuery = ""
-            nextCursor = null       // 픽은 페이지네이션이 없다(한 번에 다 온다).
-            lastPage = 0
-            runCatching { api.pickDetail(pickId) }
-                .onSuccess { feeds = it.items.map { item -> item.toFeed() } }
-                .onFailure {
-                    // 로그를 남기는 이유는 로그인 실패 때와 같다 — 화면은 "불러오지 못했어요"만
-                    // 띄우고 끝이라, 이게 없으면 왜 실패했는지 밖에서 알 방법이 없다.
-                    Log.w(TAG, "pick detail load failed (pickId=$pickId)", it)
-                    loadFailed = true
-                }
-            isLoading = false
-        }
+        pickOfficial = official
+        segments = emptyList()  // 픽 모드엔 특집 배지가 없다(픽 배지가 그 자리를 쓴다).
+        activeQuery = ""
+        nextCursor = null       // 픽은 페이지네이션이 없다(한 번에 다 온다).
+        feeds = items.map { it.toFeed() }
+        lastPage = startIndex.coerceIn(0, (feeds.size - 1).coerceAtLeast(0))
+        isLoading = false
+        loadFailed = false
     }
 
     /**

@@ -5,6 +5,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
@@ -33,7 +35,6 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Share
@@ -53,6 +54,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -69,6 +71,8 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.platform.ViewConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -81,6 +85,7 @@ import com.rta.dignify.core.auth.AuthState
 import com.rta.dignify.core.analytics.Analytics
 import com.rta.dignify.core.auth.Session
 import com.rta.dignify.core.designsystem.DSColor
+import com.rta.dignify.core.designsystem.DSToast
 import com.rta.dignify.feature.push.Push
 import com.rta.dignify.feature.push.PushOptInPopup
 import com.rta.dignify.core.designsystem.DSRadius
@@ -115,28 +120,25 @@ private const val PUSH_SOURCE_PICK = "pick_created"
  */
 private const val PLAY_COUNT_FLOOR = 5
 
+/**
+ * Picks 메인(1.4.0): 「내 취향과 겹치는 Pick」 가로 줄 + 「새로 올라온 Pick」 세로 목록. 큰 제목 없음.
+ * 순서·제외 규칙은 서버(`GET /picks/home`)가 정한다 — 앱은 받은 순서 그대로 그린다.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PickListScreen(bottomInset: androidx.compose.ui.unit.Dp, onPlay: (Api.Pick) -> Unit) {
+fun PickListScreen(
+    bottomInset: androidx.compose.ui.unit.Dp,
+    onOpen: (card: Api.PickCard, source: String, position: Int) -> Unit,
+    onSeeAll: (PickSection) -> Unit,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    var picks by remember { mutableStateOf<List<Api.Pick>>(emptyList()) }
-    var cursor by remember { mutableStateOf<String?>(null) }
+    var home by remember { mutableStateOf<Api.PickHome?>(null) }
     var isLoading by remember { mutableStateOf(true) }
     var loadFailed by remember { mutableStateOf(false) }
-    var isPaging by remember { mutableStateOf(false) }
-
-    var menuTarget by remember { mutableStateOf<Api.Pick?>(null) }
-    var renameTarget by remember { mutableStateOf<Api.Pick?>(null) }
-    var reportTarget by remember { mutableStateOf<Api.Pick?>(null) }
-    var blockTarget by remember { mutableStateOf<Api.Pick?>(null) }
-    var deleteTarget by remember { mutableStateOf<Api.Pick?>(null) }
+    var menuTarget by remember { mutableStateOf<Api.PickCard?>(null) }
     var showCompose by remember { mutableStateOf(false) }
-    var shareTarget by remember { mutableStateOf<Api.Pick?>(null) }
-    var shareArt by remember { mutableStateOf<ImageBitmap?>(null) }
-    var shareTracks by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
-    var shareReady by remember { mutableStateOf(false) }
 
     // 첫 픽을 올린 직후에만 알림 권한을 묻는다. 반응 알림이 알릴 대상이 방금 생겼기 때문이고,
     // 그전엔 알림이 무엇을 알리는지 유저가 겪은 적이 없다. iOS PickListView와 같은 판단.
@@ -155,14 +157,8 @@ fun PickListScreen(bottomInset: androidx.compose.ui.unit.Dp, onPlay: (Api.Pick) 
     suspend fun load() {
         isLoading = true
         loadFailed = false
-        if (PickMock.active) {
-            picks = PickMock.items()
-            cursor = null
-            isLoading = false
-            return
-        }
-        runCatching { Session.api.picks() }
-            .onSuccess { picks = it.items; cursor = it.nextCursor?.takeIf { _ -> it.hasMore == true } }
+        runCatching { Session.api.pickHome() }
+            .onSuccess { home = it }
             .onFailure { loadFailed = true }
         isLoading = false
     }
@@ -172,107 +168,68 @@ fun PickListScreen(bottomInset: androidx.compose.ui.unit.Dp, onPlay: (Api.Pick) 
         load()
     }
 
-    // 차단·신고 숨김은 목록을 다시 받지 않고 걸러낸다 — 재요청하면 스크롤 위치와
-    // 이미 받아둔 페이지가 통째로 날아간다.
-    val visible = picks.filter {
-        it.nickname !in LocalModeration.blocked &&
-            it.pickId.toString() !in LocalModeration.hiddenPickIds
-    }
+    val match = PickEdits.visible(home?.match.orEmpty())
+    val latest = PickEdits.visible(home?.latest.orEmpty())
+    val fire: (Api.PickCard) -> Unit = { card -> scope.launch { PickEdits.toggleFire(card, "list") } }
+    val menuFor: (Api.PickCard) -> (() -> Unit)? = { card -> if (card.isUser) ({ if (Session.requireAccount()) menuTarget = card }) else null }
 
     Box(Modifier.fillMaxSize().background(DSColor.pickBackground)) {
         when {
-            isLoading && picks.isEmpty() -> Box(
-                Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center,
-            ) { CircularProgressIndicator(color = DSColor.pickAccent) }
+            isLoading && home == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = DSColor.pickAccent)
+            }
 
-            visible.isEmpty() -> EmptyPicks(
+            match.isEmpty() && latest.isEmpty() -> EmptyPicks(
                 failed = loadFailed,
                 onRetry = { scope.launch { load() } },
                 onCompose = { if (Session.requireAccount()) showCompose = true },
                 modifier = Modifier.align(Alignment.Center),
             )
 
-            // 당겨서 새로고침. isLoading을 그대로 쓴다 — 목록이 이미 차 있으면 위의
-            // 전체 화면 스피너 분기로 안 가므로, 같은 플래그가 여기선 새로고침 표시가 된다.
-            else -> PullToRefreshBox(
-                isRefreshing = isLoading,
-                onRefresh = { scope.launch { load() } },
-            ) {
-                LazyColumn(
-                    // 마지막 카드가 플로팅 버튼과 탭바 뒤로 들어가지 않게 비운다.
-                    // bottomInset(탭바+내비바) + 버튼 높이 48 + 버튼 위아래 간격 16*2.
-                    contentPadding = PaddingValues(bottom = bottomInset + 48.dp + 32.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    item {
-                        Text(
-                            stringResource(R.string.tab_picks),
-                            style = DSTypography.title1,
-                            color = Color.White,
-                            modifier = Modifier.statusBarsPadding().padding(start = 16.dp, top = 12.dp),
-                        )
-                    }
-                    itemsIndexed(visible, key = { _, it -> it.pickId }) { index, pick ->
-                        PickCard(
-                            pick = pick,
-                            onPlay = {
-                                Analytics.capture(
-                                    "pick_opened",
-                                    mapOf(
-                                        "position" to index,
-                                        "is_official" to (pick.isOfficial == true),
-                                        "source" to "picks",
-                                    ),
+            // 당겨서 새로고침. 목록이 이미 차 있으면 위 스피너 분기로 안 가므로 같은 플래그가 새로고침 표시가 된다.
+            else -> PullToRefreshBox(isRefreshing = isLoading, onRefresh = { scope.launch { load() } }) {
+                PickLongPress {
+                    LazyColumn(
+                        // 마지막 행이 「새 픽」 버튼과 탭바 뒤로 들어가지 않게. 탭바+내비바 + 버튼 48 + 위아래 16.
+                        contentPadding = PaddingValues(bottom = bottomInset + 48.dp + 32.dp),
+                    ) {
+                        item { Spacer(Modifier.statusBarsPadding().height(16.dp)) }
+                        if (match.isNotEmpty()) {
+                            item {
+                                PickSectionHeader(
+                                    stringResource(R.string.pick_section_match),
+                                    onSeeAll = { onSeeAll(PickSection.Match) },
+                                    modifier = Modifier.padding(bottom = 12.dp),
                                 )
-                                onPlay(pick)
-                            },
-                            onReact = onReact@{
-                                if (!Session.requireAccount()) return@onReact
-                                // 낙관적 토글. 서버 실패는 조용히 되돌린다.
-                                val was = pick.myReaction == PickReaction.PRIMARY
-                                picks = picks.map { if (it.pickId == pick.pickId) it.toggledReaction(!was) else it }
-                                // is_replace = 다른 이모지에서 갈아탄 경우. 지금은 🔥 하나뿐이라
-                                // 항상 false지만, 이모지를 늘렸을 때 교체와 신규가 안 섞이게 키를 맞춰둔다.
-                                Analytics.capture(
-                                    "pick_reacted",
-                                    mapOf(
-                                        "emoji" to PickReaction.PRIMARY,
-                                        "is_replace" to (pick.myReaction != null && was.not() &&
-                                            pick.myReaction != PickReaction.PRIMARY),
-                                    ),
-                                )
-                                scope.launch {
-                                    // 목업이면 로컬 토글만 하고 끝낸다(서버에 없는 pickId).
-                                    if (PickMock.active) return@launch
-                                    val ok = runCatching {
-                                        if (was) Session.api.deleteReaction(pick.pickId)
-                                        else Session.api.setReaction(pick.pickId, PickReaction.PRIMARY)
-                                    }.isSuccess
-                                    if (!ok) {
-                                        picks = picks.map { if (it.pickId == pick.pickId) it.toggledReaction(was) else it }
+                            }
+                            item {
+                                LazyRow(
+                                    contentPadding = PaddingValues(horizontal = 16.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    itemsIndexed(match, key = { _, it -> it.listKey }) { index, card ->
+                                        PickRailTile(card, onOpen = { onOpen(card, "main_match", index) }, onMenu = menuFor(card))
                                     }
                                 }
-                            },
-                            // 메뉴 안이 신고·차단뿐이라 여는 것부터 계정을 요구한다.
-                            onMenu = { if (Session.requireAccount()) menuTarget = pick },
-                            onShare = {
-                                Analytics.capture("pick_shared")
-                                shareTarget = pick
-                            },
-                        )
-                        // 끝 2장 이내로 접근하면 다음 페이지.
-                        if (pick.pickId == visible.getOrNull(visible.size - 2)?.pickId) {
-                            LaunchedEffect(pick.pickId) {
-                                val c = cursor
-                                if (c != null && !isPaging) {
-                                    isPaging = true
-                                    runCatching { Session.api.picks(c) }.onSuccess {
-                                        picks = picks + it.items
-                                        cursor = it.nextCursor?.takeIf { _ -> it.hasMore == true }
-                                    }
-                                    isPaging = false
-                                }
+                            }
+                            item { Spacer(Modifier.height(32.dp)) }
+                        }
+                        if (latest.isNotEmpty()) {
+                            item {
+                                PickSectionHeader(
+                                    stringResource(R.string.pick_section_latest),
+                                    onSeeAll = { onSeeAll(PickSection.Latest) },
+                                    modifier = Modifier.padding(bottom = 12.dp),
+                                )
+                            }
+                            itemsIndexed(latest, key = { _, it -> it.listKey }) { index, card ->
+                                PickRowTile(
+                                    card,
+                                    onOpen = { onOpen(card, "main_latest", index) },
+                                    onMenu = menuFor(card),
+                                    onFire = if (card.isMine) null else ({ fire(card) }),
+                                )
+                                Spacer(Modifier.height(16.dp))
                             }
                         }
                     }
@@ -280,134 +237,16 @@ fun PickListScreen(bottomInset: androidx.compose.ui.unit.Dp, onPlay: (Api.Pick) 
             }
         }
 
-        if (visible.isNotEmpty()) {
-            // 탭바 바로 위에 16dp 띄워 놓는다. bottomInset이 내비바까지 포함하므로
-            // 이 값이 곧 "탭바 위"가 된다.
+        if (match.isNotEmpty() || latest.isNotEmpty()) {
+            // 탭바 바로 위에 16dp. bottomInset이 내비바까지 포함하므로 이 값이 곧 「탭바 위」다.
             ComposeButton(
                 onClick = { if (Session.requireAccount()) showCompose = true },
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = bottomInset + 16.dp),
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = bottomInset + 16.dp),
             )
         }
     }
 
-    menuTarget?.let { pick ->
-        PickMenuSheet(
-            pick = pick,
-            onDismiss = { menuTarget = null },
-            onDelete = { menuTarget = null; deleteTarget = pick },
-            onRename = { menuTarget = null; renameTarget = pick },
-            onReport = { menuTarget = null; reportTarget = pick },
-            onBlock = { menuTarget = null; blockTarget = pick },
-        )
-    }
-
-    renameTarget?.let { pick ->
-        PickRenameDialog(
-            pick = pick,
-            onDismiss = { renameTarget = null },
-            onSubmit = { title ->
-                renameTarget = null
-                scope.launch { PickTitle.rename(pick, title, picks) { picks = it } }
-            },
-        )
-    }
-
-    reportTarget?.let { pick ->
-        ReportSheet(
-            pick = pick,
-            onDismiss = { reportTarget = null },
-            onSubmit = { reason, detail ->
-                reportTarget = null
-                Analytics.capture(
-                    "pick_reported",
-                    mapOf("reason" to reason, "has_detail" to (detail != null)),
-                )
-                // 신고한 픽은 즉시 숨긴다 — 신고해놓고 계속 보이면 신고가 무의미하다.
-                // 숨김은 목업이든 아니든 로컬이라 그대로 동작한다.
-                LocalModeration.hidePick(pick.pickId)
-                scope.launch {
-                    PickMock.skipIfMock { Session.api.reportPick(pick.pickId, reason, detail) }
-                }
-            },
-        )
-    }
-
-    blockTarget?.let { pick ->
-        AlertDialog(
-            onDismissRequest = { blockTarget = null },
-            title = { Text(stringResource(R.string.block_user, pick.nickname)) },
-            text = { Text(stringResource(R.string.block_message)) },
-            confirmButton = {
-                TextButton(onClick = {
-                    LocalModeration.block(pick.nickname)
-                    blockTarget = null
-                }) { Text(stringResource(R.string.block), color = DSColor.destructive) }
-            },
-            dismissButton = {
-                TextButton(onClick = { blockTarget = null }) {
-                    Text(stringResource(R.string.cancel), color = DSColor.textSecondary)
-                }
-            },
-            containerColor = DSColor.background,
-        )
-    }
-
-    deleteTarget?.let { pick ->
-        AlertDialog(
-            onDismissRequest = { deleteTarget = null },
-            title = { Text(stringResource(R.string.pick_delete_title)) },
-            confirmButton = {
-                TextButton(onClick = {
-                    deleteTarget = null
-                    Analytics.capture("pick_deleted", mapOf("source" to "picks"))
-                    picks = picks.filterNot { it.pickId == pick.pickId }
-                    scope.launch { PickMock.skipIfMock { Session.api.deletePick(pick.pickId) } }
-                }) { Text(stringResource(R.string.withdraw_confirm), color = DSColor.destructive) }
-            },
-            dismissButton = {
-                TextButton(onClick = { deleteTarget = null }) {
-                    Text(stringResource(R.string.cancel), color = DSColor.textSecondary)
-                }
-            },
-            containerColor = DSColor.background,
-        )
-    }
-
-    // 곡 목록은 목록 응답에 없어서 상세를 한 번 더 부른다. 실패하면 곡 줄 없이
-    // 커버·제목만으로 렌더한다 — 공유가 통째로 막히는 것보다 낫다.
-    LaunchedEffect(shareTarget) {
-        val pick = shareTarget ?: return@LaunchedEffect
-        shareReady = false
-        shareArt = loadArtwork(context, pick.thumbnails.firstOrNull()?.itunesArtworkUrl(600))
-        shareTracks =
-            runCatching { Session.api.pickDetail(pick.pickId).items.map { it.trackName to it.artistName } }
-                .getOrDefault(emptyList())
-        shareReady = true
-    }
-
-    if (shareReady) {
-        shareTarget?.let { pick ->
-            val chooser = stringResource(R.string.share)
-            val title = pick.displayTitle()
-            ShareCardRenderer(
-                onRendered = { bmp ->
-                    shareBitmap(context, bmp, chooser)
-                    shareTarget = null
-                    shareReady = false
-                },
-            ) {
-                PickShareCard(
-                    cover = shareArt,
-                    title = title,
-                    nickname = pick.nickname,
-                    trackLines = shareTracks,
-                    trackCount = pick.trackCount,
-                )
-            }
-        }
-    }
+    PickMenuHost(menuTarget) { menuTarget = null }
 
     if (showCompose) {
         PickComposeSheet(
@@ -415,13 +254,13 @@ fun PickListScreen(bottomInset: androidx.compose.ui.unit.Dp, onPlay: (Api.Pick) 
             onCreated = {
                 showCompose = false
                 justCreatedPick = true
+                DSToast.show(context.getString(R.string.pick_uploaded))
                 scope.launch { load() }
             },
         )
     }
 
-    // 게시 직후가 아니라 **시트가 닫힌 뒤**에 묻는다(iOS와 같은 이유 — 시트 위 팝업은
-    // 시트가 내려가면서 같이 사라진다). 이미 답한 유저에겐 물어봐야 소용이 없다.
+    // 게시 직후가 아니라 **시트가 닫힌 뒤**에 묻는다(시트 위 팝업은 시트가 내려가면서 같이 사라진다).
     LaunchedEffect(showCompose, justCreatedPick) {
         if (showCompose || !justCreatedPick) return@LaunchedEffect
         justCreatedPick = false
@@ -449,30 +288,34 @@ fun PickListScreen(bottomInset: androidx.compose.ui.unit.Dp, onPlay: (Api.Pick) 
     )
 }
 
-/** 반응 하나뿐이라 토글은 로컬에서 개수까지 같이 맞춘다. */
-private fun Api.Pick.toggledReaction(on: Boolean): Api.Pick {
-    val count = (reactions[PickReaction.PRIMARY] ?: 0L) + if (on) 1 else -1
-    return copy(
-        myReaction = if (on) PickReaction.PRIMARY else null,
-        reactions = reactions + (PickReaction.PRIMARY to count.coerceAtLeast(0)),
-    )
-}
-
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun PickCard(
     pick: Api.Pick,
-    onPlay: () -> Unit,
+    /** 카드 탭 = 픽 상세(1.4.0). */
+    onOpen: () -> Unit,
     /** null이면 반응 버블이 **표시 전용**이 된다(내 픽 목록 — 할 수 있는 건 조회와 삭제뿐). */
     onReact: (() -> Unit)?,
+    /** 카드 길게 누르기(0.5초). 1.4.0에서 `···` 버튼을 대신한다. */
     onMenu: () -> Unit,
     /** null이면 공유 버튼을 숨긴다(프리뷰 카드). */
     onShare: (() -> Unit)? = null,
 ) {
+    // 시안의 0.5초(iOS 기본값)에 맞춘다. 안드로이드 기본은 0.4초.
+    val base = LocalViewConfiguration.current
+    val longPress = remember(base) {
+        object : ViewConfiguration by base {
+            override val longPressTimeoutMillis = 500L
+        }
+    }
+    CompositionLocalProvider(LocalViewConfiguration provides longPress) {
     Column(
         Modifier
             .padding(horizontal = 16.dp)
             .fillMaxWidth()
-            .background(DSColor.pickSurface, RoundedCornerShape(24.dp))
+            .clip(RoundedCornerShape(24.dp))
+            .background(DSColor.pickSurface)
+            .combinedClickable(onClick = onOpen, onLongClick = onMenu)
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -504,10 +347,6 @@ fun PickCard(
                 color = Color.White.copy(alpha = 0.45f),
                 maxLines = 1,
             )
-            Spacer(Modifier.weight(1f))
-            IconButton(onClick = onMenu, modifier = Modifier.size(28.dp)) {
-                Icon(Icons.Filled.MoreVert, null, tint = Color.White.copy(alpha = 0.6f))
-            }
         }
 
         // 제목이 미디어 위에 온다 — 커버를 보기 전에 무슨 묶음인지 읽힌다.
@@ -525,8 +364,7 @@ fun PickCard(
                 .fillMaxWidth()
                 .height(220.dp)
                 .clip(RoundedCornerShape(18.dp))
-                .background(DSColor.pickBackground)
-                .clickable(onClick = onPlay),
+                .background(DSColor.pickBackground),
             contentAlignment = Alignment.Center,
         ) {
             pick.thumbnails.firstOrNull()?.let { url ->
@@ -544,11 +382,10 @@ fun PickCard(
 
         // 반응·곡 수는 왼쪽. 버블이 배경을 갖는 덕에 이모지가 지면에 겉돌지 않는다.
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            val count = pick.reactions[PickReaction.PRIMARY] ?: 0L
             val mine = pick.myReaction == PickReaction.PRIMARY
-            // 0은 안 적는다 — "0"이 적힌 카드가 깔리면 아무도 안 쓰는 지면으로 읽힌다.
+            // 목록엔 숫자를 안 적는다(1.4.0 — 숫자는 상세에서만).
             Bubble(
-                text = if (count > 0) "${PickReaction.PRIMARY} $count" else PickReaction.PRIMARY,
+                text = PickReaction.PRIMARY,
                 highlighted = mine,
                 onClick = onReact,
             )
@@ -616,6 +453,7 @@ fun PickCard(
                 }
             }
         }
+    }
     }
 }
 
@@ -764,7 +602,7 @@ private fun EmptyPicks(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun PickMenuSheet(
-    pick: Api.Pick,
+    isMine: Boolean,
     onDismiss: () -> Unit,
     onDelete: () -> Unit,
     onRename: (() -> Unit)? = null,
@@ -776,7 +614,7 @@ internal fun PickMenuSheet(
             // 내 픽엔 신고·차단이 없다(자기 자신을 신고할 일이 없다). 남의 픽엔 삭제가 없다.
             // `onReport == null`도 같이 본다 — 내 픽 목록에서 연 시트는 서버가 isMine을
             // 안 채워 보내도 비어 있으면 안 된다.
-            if (pick.isMine || onReport == null) {
+            if (isMine || onReport == null) {
                 if (onRename != null) {
                     MenuRow(Icons.Filled.Edit, stringResource(R.string.pick_rename), false, onRename)
                     HorizontalDivider(Modifier.padding(start = 20.dp), color = DSColor.borderLight)
@@ -796,9 +634,14 @@ internal fun PickMenuSheet(
  * 그래서 "지우기"가 아니라 정상 동작이고, 플레이스홀더가 그 결과를 미리 보여준다.
  */
 @Composable
-internal fun PickRenameDialog(pick: Api.Pick, onDismiss: () -> Unit, onSubmit: (String?) -> Unit) {
-    val context = LocalContext.current
-    var draft by remember(pick.pickId) { mutableStateOf(pick.title.orEmpty()) }
+internal fun PickRenameDialog(
+    current: String?,
+    /** 비워서 저장했을 때 보일 제목. */
+    placeholder: String,
+    onDismiss: () -> Unit,
+    onSubmit: (String?) -> Unit,
+) {
+    var draft by remember { mutableStateOf(current.orEmpty()) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.pick_rename)) },
@@ -807,7 +650,7 @@ internal fun PickRenameDialog(pick: Api.Pick, onDismiss: () -> Unit, onSubmit: (
                 value = draft,
                 onValueChange = { if (it.length <= PickTitle.MAX_LENGTH) draft = it },
                 singleLine = true,
-                placeholder = { Text(PickTitle.fallback(context, pick), maxLines = 1) },
+                placeholder = { Text(placeholder, maxLines = 1) },
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = DSColor.brand,
                     cursorColor = DSColor.brand,
@@ -853,8 +696,7 @@ private fun MenuRow(
 /** 신고 사유는 서버 enum 그대로: NICKNAME / CONTENT / OTHER. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ReportSheet(
-    pick: Api.Pick,
+internal fun ReportSheet(
     onDismiss: () -> Unit,
     onSubmit: (reason: String, detail: String?) -> Unit,
 ) {
@@ -919,7 +761,7 @@ fun PickCardList(
     /** 픽 탭은 다크 지면, 프로필의 "내가 만든 픽"은 앱 기본 흰 지면이다(iOS와 동일). */
     dark: Boolean = true,
     onBack: () -> Unit,
-    onPlay: (Api.Pick) -> Unit,
+    onOpen: (Api.Pick) -> Unit,
     onReact: ((Api.Pick) -> Unit)?,
     onMenu: (Api.Pick) -> Unit,
     onReachEnd: (suspend () -> Unit)? = null,
@@ -943,7 +785,7 @@ fun PickCardList(
             items(picks, key = { it.pickId }) { pick ->
                 PickCard(
                     pick = pick,
-                    onPlay = { onPlay(pick) },
+                    onOpen = { onOpen(pick) },
                     onReact = onReact?.let { r -> { r(pick) } },
                     onMenu = { onMenu(pick) },
                 )
@@ -1015,4 +857,34 @@ private fun ReportDetailDialog(
         },
         containerColor = DSColor.background,
     )
+}
+
+/**
+ * 픽 공유 카드를 그려 공유 창을 연다. 목록과 상세가 같이 쓴다.
+ *
+ * [tracks]가 null이면 곡 목록이 목록 응답에 없어서 상세를 한 번 더 부른다. 실패하면 곡 줄 없이
+ * 커버·제목만으로 렌더한다 — 공유가 통째로 막히는 것보다 낫다.
+ */
+@Composable
+internal fun PickShare(pick: Api.Pick, tracks: List<Pair<String, String>>?, onDone: () -> Unit) {
+    val context = LocalContext.current
+    var art by remember(pick.pickId) { mutableStateOf<ImageBitmap?>(null) }
+    var lines by remember(pick.pickId) { mutableStateOf<List<Pair<String, String>>?>(null) }
+    LaunchedEffect(pick.pickId) {
+        art = loadArtwork(context, pick.thumbnails.firstOrNull()?.itunesArtworkUrl(600))
+        lines = tracks ?: runCatching {
+            Session.api.pickDetail(pick.pickId).items.map { it.trackName to it.artistName }
+        }.getOrDefault(emptyList())
+    }
+    val ready = lines ?: return
+    val chooser = stringResource(R.string.share)
+    ShareCardRenderer(onRendered = { bmp -> shareBitmap(context, bmp, chooser); onDone() }) {
+        PickShareCard(
+            cover = art,
+            title = pick.displayTitle(),
+            nickname = pick.nickname,
+            trackLines = ready,
+            trackCount = pick.trackCount,
+        )
+    }
 }

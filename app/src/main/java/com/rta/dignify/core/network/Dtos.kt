@@ -182,6 +182,55 @@ object Api {
         val playCount: Int? = null,
     )
 
+    /**
+     * Picks 1.4.0 카드(서버 `PickCard`). 유저 픽·에디터 픽·주간 추천이 같은 모양으로 온다.
+     *
+     * **id는 [kind]마다 따로 매긴다** — 구분은 `kind + id`. 🔥·신고·수정은 `user`만.
+     * [title]은 주간이면 null(앱이 [publishedAt]으로 만든다), [nickname]은 에디터·주간이면 null(`Dignify`).
+     * [reason]은 메인 1번·1번 전체보기에서만(PostHog용, 화면엔 안 보임). [round]는 1번 전체보기의 바퀴(0부터).
+     */
+    @Serializable
+    data class PickCard(
+        val kind: String,
+        val id: Long,
+        val title: String? = null,
+        val nickname: String? = null,
+        val isMine: Boolean = false,
+        val publishedAt: String,
+        val trackCount: Int = 0,
+        val genres: List<String> = emptyList(),
+        val coverUrl: String? = null,
+        val description: String? = null,
+        val fireCount: Long = 0,
+        val myFire: Boolean = false,
+        val reason: String? = null,
+        val round: Int? = null,
+    )
+
+    @Serializable
+    data class PickHome(val match: List<PickCard> = emptyList(), val latest: List<PickCard> = emptyList())
+
+    /** 전체보기 한 페이지. [nextCursor] null = 끝. 값은 해석하지 말고 그대로 넘긴다. */
+    @Serializable
+    data class PickCardPage(val items: List<PickCard> = emptyList(), val nextCursor: String? = null)
+
+    /** 픽 상세. 진입해도 재생 수를 안 센다. [genres]는 전부, [tracks]는 재생 순서. */
+    @Serializable
+    data class PickBoardDetail(
+        val pick: PickCard,
+        val genres: List<String> = emptyList(),
+        val tracks: List<FeedItem> = emptyList(),
+        val otherCount: Long = 0,
+    )
+
+    /** 「내 사진」 한 칸. 픽을 올릴 땐 URL이 아니라 [id]를 보낸다. */
+    @Serializable
+    data class CoverPhoto(val id: Long, val url: String)
+
+    /** 서버 공통 에러 바디. [code]는 `ErrorCode` 이름(예: `PICK_COVER_BLOCKED`). */
+    @Serializable
+    data class ErrorBody(val code: String? = null, val message: String? = null)
+
     // MARK: Artist requests
 
     @Serializable
